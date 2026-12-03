@@ -261,6 +261,24 @@ def main() -> None:
             timestamp += 1000 / args.fps
             time.sleep(0.03)
 
+        # The first RAF can run before the async topic launcher has finished
+        # creating Rapier bodies. Do not spend the first captured seconds on a
+        # valid-looking but empty canvas; advance a bounded warmup until the
+        # page exposes at least one recording ball.
+        for _ in range(args.fps):
+            ball_count = evaluate(
+                cdp,
+                "JSON.parse(document.getElementById('bc')?.dataset.allTelemetry || '[]').length",
+            )
+            if ball_count > 0:
+                break
+            advanced = evaluate(cdp, f"window.__pingpongManualFrame({timestamp})")
+            if advanced is not True:
+                raise RuntimeError(f"manual frame did not advance while waiting for balls: {info}")
+            timestamp += 1000 / args.fps
+        else:
+            raise RuntimeError("recording page never exposed a physics ball after warmup")
+
         telemetry: list[dict[str, Any]] = []
         for index in range(args.frames):
             capture_started = time.monotonic()
