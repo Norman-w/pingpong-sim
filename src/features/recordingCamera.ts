@@ -36,11 +36,14 @@ const OVERVIEW_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
 // point is supplied by the measured impact event in main.ts, so the camera can
 // move to the actual second contact instead of an invented screen point.
 const CONTACT_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  // Frame the whole measured x-travel from the first to the second landing;
-  // the ball remains large enough to read while both contacts stay in shot.
-  { time: 0, position: [1850, 1050, 300], target: [1350, 760, -775], fov: 38 },
-  { time: 1.6, position: [1850, 1050, 300], target: [1350, 760, -775], fov: 38 },
-  { time: 20, position: [1850, 1050, 300], target: [1350, 760, -775], fov: 38 },
+  // Start wide enough to keep the incoming ball in frame, then make one
+  // smooth push toward the measured first landing. The old take began at the
+  // close pose, so the ball entered from outside the canvas and the net post
+  // became the apparent subject during the follow.
+  { time: 0, position: [1850, 1050, 350], target: [900, 760, -1000], fov: 32 },
+  { time: 0.60, position: [1050, 820, 190], target: [742, 760, -775], fov: 22 },
+  { time: 1.60, position: [1050, 820, 190], target: [742, 760, -775], fov: 22 },
+  { time: 20, position: [1050, 820, 190], target: [742, 760, -775], fov: 22 },
 ];
 
 const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
@@ -164,12 +167,12 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
       appliedFov = fov;
     }
 
-    // Detail shots deliberately hold their initial, measured landing frame.
-    // Moving the camera toward the predicted second landing while the ball is
-    // airborne reads as a director error and can make the net sweep across
-    // the foreground. The contact ring and trajectory carry the second event;
-    // the camera itself stays stable.
-    const rawFocus = null;
+    // Detail shots start at the measured first landing and then translate the
+    // complete camera pose toward the next measured landing. This keeps the
+    // ball and its contact ring readable without an orbit, zoom or collision
+    // cut. The focus point is updated only after a held contact window, so the
+    // move follows the outgoing arc rather than anticipating it in mid-air.
+    const rawFocus = deps.getFocusPoint?.() ?? focusAnchor;
     if (rawFocus && focusAnchor) {
       if (!hasSmoothFocus) {
         // The base pose already sits on the first measured landing. Do not

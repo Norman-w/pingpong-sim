@@ -191,7 +191,12 @@ if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = rec
 const recordingContactSlowScale = 0.06;
 // Begin the presentation ramp shortly before the measured table crossing so
 // the ball reaches the very slow part at contact instead of jumping into it.
-const recordingContactPreRollSeconds = 0.60;
+// The short-serve launch starts close to the first landing. Keep the approach
+// itself in slow presentation time so the viewer gets a real falling arc
+// before the contact hold; the old 0.60 s pre-roll could enter the hold after
+// only a handful of captured frames and read as a floating ball.
+const recordingApproachScale = 0.32;
+const recordingContactPreRollSeconds = 0.12;
 const recordingContactRampInSeconds = 0.60;
 const recordingContactHoldSeconds = 3.0;
 const recordingContactRampOutSeconds = 1.40;
@@ -201,7 +206,11 @@ const recordingContactRampOutSeconds = 1.40;
 // The source clip is trimmed to 7.8 s after its first contact; releasing the
 // ball at 6.8 s made the last second show an empty table while the resultant
 // arrow was still being explained.
-const recordingImpactPauseSeconds = recordingCameraShot === 'force' ? 7.80 : 1.20;
+const recordingImpactPauseSeconds = recordingCameraShot === 'force'
+  ? 7.80
+  : recordingCameraShot === 'contact'
+    ? 2.00
+    : 1.20;
 // Between the first and second table contacts, keep a separate eased travel
 // phase. The collision model is unchanged; this only makes the measured arc
 // readable instead of letting the post-bounce flight flash past.
@@ -365,11 +374,14 @@ function smoothstep01(progress: number): number {
 }
 
 function recordingContactPhysicsScale(): number {
-  if (recordingContactSlowPhase === 'idle') return recordingBetweenBouncePhysicsScale();
+  if (recordingContactSlowPhase === 'idle') {
+    if (recordingFocusImpact === 0) return recordingApproachScale;
+    return recordingBetweenBouncePhysicsScale();
+  }
   if (recordingContactSlowPhase === 'hold') return recordingContactSlowScale;
   if (recordingContactSlowPhase === 'ramp-in') {
     const eased = smoothstep01(recordingContactSlowPhaseElapsed / recordingContactRampInSeconds);
-    const startScale = recordingContactSlowStartedFromBetween ? recordingBetweenBounceScale : 1;
+    const startScale = recordingContactSlowStartedFromBetween ? recordingBetweenBounceScale : recordingApproachScale;
     return startScale + (recordingContactSlowScale - startScale) * eased;
   }
   const eased = smoothstep01(recordingContactSlowPhaseElapsed / recordingContactRampOutSeconds);
@@ -463,7 +475,14 @@ function updateRecordingFocusVisuals(): void {
     // Keep the selected path fully readable and deliberately recede the
     // comparison path. A held post-bounce pose remains visible while the
     // subtitle/data beat finishes; it must not fade into an empty stage.
-    const focusOpacity = ball.recordingColor === focusColor ? 1 : 0.24;
+    // In a contact take the comparison path is deliberately a ghost. It stays
+    // available for spatial context, but it cannot compete with the selected
+    // ball at the exact first-landing result beat.
+    const focusOpacity = ball.recordingColor === focusColor
+      ? 1
+      : recordingCameraShot === 'contact'
+        ? 0.08
+        : 0.24;
     setRecordingBallOpacity(ball, focusOpacity);
   }
 }
