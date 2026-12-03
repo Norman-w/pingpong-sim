@@ -649,6 +649,17 @@ function updateRecordingChapter(): void {
   if (!recordingCamera) return;
   const chapter = document.getElementById('spin-recording-chapter');
   if (!chapter) return;
+  if (!recordingCaptionsEnabled) {
+    // The external capture can leave all editorial text to ChatCut. Hiding
+    // the small chapter badge as well prevents a second, mismatched subtitle
+    // layer under the editor's captions.
+    if (chapter.style.display !== 'none') {
+      chapter.textContent = '';
+      chapter.style.display = 'none';
+    }
+    return;
+  }
+  if (chapter.style.display === 'none') chapter.style.display = '';
   const titleHoldSeconds = recordingCameraShot === 'overview' ? 4.2 : 1.8;
   document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > titleHoldSeconds);
   if (recordingImpactPauseRemaining > 0) {

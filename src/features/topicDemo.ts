@@ -187,12 +187,14 @@ function renderSpinReversal(mode: SpinReversalMode): void {
     button.setAttribute('aria-pressed', String(button.dataset.spinProfile === mode));
   });
   clearDemoLines();
-  // The recording uses the moving balls as the visual proof. The long
-  // trajectory splines belong to the interactive analysis view and make a
-  // capture look like a debug page instead of a directed explanation.
-  if (new URLSearchParams(window.location.search).get('recording') === 'spin-reversal') return;
   if (!demoActive) return;
+  // Keep the measured blue/red paths in the recording as a quiet spatial
+  // guide. They are the same sampled trajectories used by the simulation;
+  // the live coloured balls remain the focus, while the lines make the
+  // first landing and the post-bounce arc impossible to lose at a cut.
   for (const line of buildSpinTrajectoryLines(run)) {
+    const material = line.material as THREE.LineBasicMaterial;
+    material.opacity = new URLSearchParams(window.location.search).get('recording') === 'spin-reversal' ? 0.46 : 0.92;
     deps.scene.add(line);
     demoLines.push(line);
   }
