@@ -118,6 +118,7 @@ let demoSideEl!: HTMLInputElement;
 let spinReversalMode: SpinReversalMode = 'reversal';
 let currentSpinRun: SpinReversalRun | null = null;
 const demoLines: THREE.Line[] = [];
+const demoTrailMeshes: THREE.Mesh[] = [];
 let demoActive = false;
 
 function setActiveDemoItem(id: DemoId | null): void {
@@ -194,9 +195,50 @@ function renderSpinReversal(mode: SpinReversalMode): void {
   // first landing and the post-bounce arc impossible to lose at a cut.
   for (const line of buildSpinTrajectoryLines(run)) {
     const material = line.material as THREE.LineBasicMaterial;
-    material.opacity = new URLSearchParams(window.location.search).get('recording') === 'spin-reversal' ? 0.46 : 0.92;
+    const isRecording = new URLSearchParams(window.location.search).get('recording') === 'spin-reversal';
+    // Keep the measured path bright and above the table so the incoming arc,
+    // net crossing and opponent-side rebound remain visible in the take.
+    const focusColor = spinReversalMode === 'standard' ? 0x54d6ff : 0xff5d73;
+    material.opacity = isRecording
+      ? (material.color.getHex() === focusColor ? 0.90 : 0.42)
+      : 0.92;
+    material.depthTest = false;
+    material.depthWrite = false;
+    material.needsUpdate = true;
+    line.renderOrder = 3;
     deps.scene.add(line);
     demoLines.push(line);
+
+    if (isRecording) {
+      // LineBasicMaterial is one device pixel wide on WebGL, so it fades at
+      // phone-sized playback even when its opacity is high. A narrow tube
+      // follows the same sampled analytical points and gives the path a
+      // stable 3-D stroke without changing the simulated ball or trajectory.
+      const points = (line.geometry as THREE.BufferGeometry).getAttribute('position');
+      const curvePoints = Array.from({ length: points.count }, (_, index) =>
+        new THREE.Vector3().fromBufferAttribute(points, index),
+      );
+      const trail = new THREE.Mesh(
+        new THREE.TubeGeometry(
+          new THREE.CatmullRomCurve3(curvePoints),
+          Math.max(8, curvePoints.length - 1),
+          5,
+          6,
+          false,
+        ),
+        new THREE.MeshBasicMaterial({
+          color: material.color,
+          transparent: true,
+          opacity: material.color.getHex() === focusColor ? 0.46 : 0.18,
+          depthTest: false,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      );
+      trail.renderOrder = 2;
+      deps.scene.add(trail);
+      demoTrailMeshes.push(trail);
+    }
   }
 }
 //#endregion
@@ -325,6 +367,13 @@ export function performTopicDemoExit(actions: TopicDemoExitActions): void {
 function clearDemoLines(): void {
   for (const line of demoLines) { deps.scene.remove(line); line.geometry.dispose(); }
   demoLines.length = 0;
+  for (const trail of demoTrailMeshes) {
+    deps.scene.remove(trail);
+    trail.geometry.dispose();
+    const materials = Array.isArray(trail.material) ? trail.material : [trail.material];
+    for (const material of materials) material.dispose();
+  }
+  demoTrailMeshes.length = 0;
 }
 
 function updateDemo(): void {

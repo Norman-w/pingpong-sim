@@ -221,11 +221,11 @@ const recordingBetweenBounceScale = 0.16;
 const recordingBetweenBounceStartScale = 0.11;
 const recordingBetweenBounceRampInSeconds = 1.10;
 const recordingBetweenBounceRampOutSeconds = 1.80;
-// The opening contact shot is about the result of the first bounce. Keep its
-// camera on that measured landing while the ball rises and the coloured seam
-// continues to turn; following the predicted second landing too early lets
-// the net post become the subject before the first result is understood.
-const recordingFirstBounceFocusHoldSeconds = 3.20;
+// Hold the first measured landing long enough to prove the first bounce, then
+// hand the camera to the predicted opponent-side landing. Waiting 3.2 s kept
+// the second contact at the edge of the frame; 1.8 s leaves a calm, visible
+// travel section before the actual second impact.
+const recordingFirstBounceFocusHoldSeconds = 1.80;
 type RecordingContactSlowPhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'

@@ -30,20 +30,16 @@ const OVERVIEW_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
   { time: 20, position: [2850, 1450, 800], target: [1700, 700, -762.5], fov: 46 },
 ];
 
-// Detail takes begin on the first measured contact, not on a wide establishing
-// view. The first bounce happens about 0.22 s into a take; a wide-to-close
-// move that starts at t=0 makes the important contact unreadable. The focus
-// point is supplied by the measured impact event in main.ts, so the camera can
-// move to the actual second contact instead of an invented screen point.
+// The opening contact take is a stable proof shot: both table halves stay
+// visible while the measured impact events and trajectories carry the action.
+// Force inserts may still use the measured focus point supplied by main.ts.
 const CONTACT_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  // Start wide enough to keep the incoming ball in frame, then make one
-  // smooth push toward the measured first landing. The old take began at the
-  // close pose, so the ball entered from outside the canvas and the net post
-  // became the apparent subject during the follow.
-  { time: 0, position: [1850, 1050, 350], target: [900, 760, -1000], fov: 32 },
-  { time: 0.60, position: [1050, 820, 190], target: [742, 760, -775], fov: 22 },
-  { time: 1.60, position: [1050, 820, 190], target: [742, 760, -775], fov: 22 },
-  { time: 20, position: [1050, 820, 190], target: [742, 760, -775], fov: 22 },
+  // One calm 3-D side view keeps the server-side first bounce, net crossing
+  // and opponent-side second bounce in the same frame. The base z values are
+  // shifted to the selected lane by anchorOffset below: standard is roughly
+  // [1600,1250,700] → [1280,870,-1060] in world coordinates.
+  { time: 0, position: [1600, 1250, 1062], target: [1280, 870, -698], fov: 40 },
+  { time: 20, position: [1600, 1250, 1062], target: [1280, 870, -698], fov: 40 },
 ];
 
 const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
@@ -167,13 +163,16 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
       appliedFov = fov;
     }
 
-    // Detail shots start at the measured first landing and then translate the
-    // complete camera pose toward the next measured landing. This keeps the
-    // ball and its contact ring readable without an orbit, zoom or collision
-    // cut. The focus point is updated only after a held contact window, so the
-    // move follows the outgoing arc rather than anticipating it in mid-air.
+    // Force/detail shots can translate the complete camera pose toward a
+    // measured contact without an orbit, zoom or collision cut. The opening
+    // contact shot intentionally skips this correction so the table halves
+    // remain a stable reference while the ball crosses the net.
     const rawFocus = deps.getFocusPoint?.() ?? focusAnchor;
-    if (rawFocus && focusAnchor) {
+    // The opening contact shot is deliberately a stable proof shot. A live
+    // focus translation makes the net/half-table identity drift exactly when
+    // the viewer needs to see the second bounce; force/detail inserts may
+    // still use the measured focus point.
+    if (shot !== 'contact' && rawFocus && focusAnchor) {
       if (!hasSmoothFocus) {
         // The base pose already sits on the first measured landing. Do not
         // introduce a correction on the first event; later focus changes are
@@ -185,7 +184,7 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
       // camera correction at 7× per second was visible as a cut on the
       // collision frame. Ease it over roughly a second so the pause frame
       // stays readable and the viewer can follow the outgoing arc.
-      const focusFollowRate = shot === 'contact' ? 1.8 : 0.45;
+      const focusFollowRate = 0.45;
       smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * focusFollowRate, 0, 1));
       const focusDelta = smoothFocus.clone().sub(focusAnchor);
       deps.camera.position.add(focusDelta);
