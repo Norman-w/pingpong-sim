@@ -37,6 +37,11 @@ const TORSIONAL_DECELERATION = 0.5;
 
 let world: any;
 let accumulator = 0;
+// The normal demo uses a fixed 240 Hz clock. Recording takes may advance only
+// a fraction of that clock per captured frame; keeping the active step size
+// explicit lets the recording path use a small partial step instead of
+// holding the body for several frames and then jumping.
+let activeStepDt = FIXED_DT;
 let readyFlag = false;
 
 export interface RapierBall {
@@ -52,6 +57,8 @@ export interface RapierBall {
   /** Recording-only lifecycle controls; normal demos leave these undefined. */
   recordingMaxImpacts?: number;
   recordingHoldAt?: number;
+  recordingSettling?: boolean;
+  recordingSettleEndAt?: number;
   recordingHeld?: boolean;
   /** Recording-only colour used for contact cues; physics never reads it. */
   recordingColor?: number;
@@ -200,7 +207,7 @@ function resolveTableImpact(ball: RapierBall): void {
 
   // Predict crossing within this fixed step. The tabletop is a sensor, so this
   // explicit response is the single source of normal and tangential impulses.
-  const nextY = p.y + v.y * FIXED_DT - 0.5 * GRAVITY * FIXED_DT ** 2;
+  const nextY = p.y + v.y * activeStepDt - 0.5 * GRAVITY * activeStepDt ** 2;
   if (p.y >= restingHeight - 0.002 && nextY <= restingHeight) {
     const w = ball.body.angvel();
     ball.tableImpacts += 1;
@@ -258,7 +265,7 @@ function applyTableRollingResistance(ball: RapierBall): void {
   }
 
   if (horizontalSpeed > 0) {
-    const speedLoss = ROLLING_RESISTANCE * GRAVITY * FIXED_DT;
+    const speedLoss = ROLLING_RESISTANCE * GRAVITY * activeStepDt;
     const nextSpeed = Math.max(0, horizontalSpeed - speedLoss);
     const scale = nextSpeed / horizontalSpeed;
     ball.body.setLinvel({ x: v.x * scale, y: v.y, z: v.z * scale }, true);
@@ -266,7 +273,7 @@ function applyTableRollingResistance(ball: RapierBall): void {
 
   // Contact-patch twisting friction damps spin around the table normal.
   const w = ball.body.angvel();
-  const yawLoss = TORSIONAL_DECELERATION * FIXED_DT;
+  const yawLoss = TORSIONAL_DECELERATION * activeStepDt;
   const nextYaw = Math.sign(w.y) * Math.max(0, Math.abs(w.y) - yawLoss);
   if (nextYaw !== w.y) {
     ball.body.setAngvel({ x: w.x, y: nextYaw, z: w.z }, true);
@@ -352,31 +359,65 @@ export function resetStepAccumulator(): void {
   accumulator = 0;
 }
 
+function advanceWorld(stepDt: number): void {
+  activeStepDt = stepDt;
+  world.integrationParameters.dt = stepDt;
+  for (const ball of balls) {
+    const render = renderStates.get(ball);
+    if (!render) continue;
+    const p = ball.body.translation();
+    const r = ball.body.rotation();
+    render.previousPosition.set(p.x, p.y, p.z);
+    render.previousQuaternion.set(r.x, r.y, r.z, r.w);
+  }
+  applyAerodynamics();
+  for (const ball of balls) {
+    resolveTableImpact(ball);
+    applyTableRollingResistance(ball);
+  }
+  world.step();
+  for (const ball of balls) ball.t += stepDt;
+}
+
+export interface PhysicsStepOptions {
+  /** Advance recording takes on every captured frame, including partial dt. */
+  smoothRecording?: boolean;
+}
+
 // Advance by real elapsed time, independent of the display refresh rate.
-export function step(elapsedSeconds: number): void {
+// Recording takes use a small partial step for the remainder of each frame;
+// this prevents the low-speed presentation clock from producing visible
+// 3–5-frame holds between 240 Hz fixed steps. Normal playback remains on the
+// original fixed-step path.
+export function step(elapsedSeconds: number, options: PhysicsStepOptions = {}): void {
   if (!readyFlag) return;
-  accumulator += Math.min(Math.max(elapsedSeconds, 0), MAX_FRAME_TIME);
+  const clampedElapsed = Math.min(Math.max(elapsedSeconds, 0), MAX_FRAME_TIME);
+
+  if (options.smoothRecording) {
+    if (clampedElapsed <= 0) return;
+    let remaining = clampedElapsed;
+    while (remaining > 1e-8) {
+      const stepDt = Math.min(FIXED_DT, remaining);
+      advanceWorld(stepDt);
+      remaining -= stepDt;
+    }
+    // Render the latest completed recording step. The normal interpolator is
+    // still used for interactive playback, but a recording frame has already
+    // consumed its complete presentation dt.
+    accumulator = FIXED_DT;
+    activeStepDt = FIXED_DT;
+    world.integrationParameters.dt = FIXED_DT;
+    return;
+  }
+
+  accumulator += clampedElapsed;
 
   while (accumulator >= FIXED_DT) {
-    for (const ball of balls) {
-      const render = renderStates.get(ball);
-      if (!render) continue;
-      const p = ball.body.translation();
-      const r = ball.body.rotation();
-      render.previousPosition.set(p.x, p.y, p.z);
-      render.previousQuaternion.set(r.x, r.y, r.z, r.w);
-    }
-    applyAerodynamics();
-    for (const ball of balls) {
-      resolveTableImpact(ball);
-      applyTableRollingResistance(ball);
-    }
-    world.step();
-    for (const ball of balls) {
-      ball.t += FIXED_DT;
-    }
+    advanceWorld(FIXED_DT);
     accumulator -= FIXED_DT;
   }
+  activeStepDt = FIXED_DT;
+  world.integrationParameters.dt = FIXED_DT;
 }
 
 export function syncMeshes(): void {

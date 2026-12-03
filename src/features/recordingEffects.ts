@@ -7,7 +7,11 @@ import type { TableImpactEvent } from '../domain/tableImpact';
 // Each contact has its own complete explanation window. The force stages are
 // deliberately serial: one arrow is visible at a time so the spoken label
 // and the highlighted vector always refer to the same force.
-const CUE_LIFETIME_SECONDS = 6.4;
+// The force take is cut from 1.8 s to 7.8 s of the source recording. The
+// first impact happens near the beginning of that source window, so the
+// explanation cue must outlive the full shot; otherwise the purple resultant
+// arrow disappears while its caption is still describing it.
+const CUE_LIFETIME_SECONDS = 7.8;
 const CUE_START_RADIUS_MM = 28;
 const CUE_END_RADIUS_MM = 175;
 const FRICTION_ARROW_LENGTH_MM = 190;
@@ -99,6 +103,8 @@ export function initRecordingEffects(deps: {
   scene: THREE.Scene;
   tableTopY: number;
   focusBallLabel: string;
+  showArrows: boolean;
+  showCard: boolean;
 }): RecordingEffectsApi {
   const ringGeometry = new THREE.RingGeometry(CUE_START_RADIUS_MM, CUE_START_RADIUS_MM + 8, 32);
   const cues: ImpactCue[] = [];
@@ -121,7 +127,6 @@ export function initRecordingEffects(deps: {
     THREE.MathUtils.clamp((age - start) / Math.max(0.001, end - start), 0, 1);
 
   const stageFactor = (age: number, start: number, end: number): number => {
-    const progress = stageProgress(age, start, end);
     const fadeIn = THREE.MathUtils.smoothstep(
       THREE.MathUtils.clamp((age - start) / ARROW_REVEAL_SECONDS, 0, 1),
       0,
@@ -132,15 +137,34 @@ export function initRecordingEffects(deps: {
       0,
       1,
     );
-    return progress > 0 && progress < 1 ? fadeIn * fadeOut : 0;
+    // The label and the arrow are one explanation beat. Keep the arrow
+    // readable for every frame of the labelled stage; the head still travels
+    // along the fixed shaft, so this is an in-place arrow animation rather
+    // than an arrow flying in from another location. The next stage owns the
+    // exact hand-off frame.
+    // The caller gates this factor to the current stage. Keeping a small
+    // floor at both ends prevents a one-frame blank arrow at an exact
+    // hand-off while the stage gate still guarantees that two arrows never
+    // overlap.
+    return Math.max(0.92, fadeIn) * Math.max(0.92, fadeOut);
   };
 
-  const moveArrowHead = (arrow: THREE.ArrowHelper, length: number, progress: number): void => {
+  const moveArrowHead = (
+    arrow: THREE.ArrowHelper,
+    length: number,
+    progress: number,
+    endRatio = 0.94,
+  ): void => {
     // ArrowHelper's cone is oriented along its local +Y axis. Moving that
     // cone in local space keeps the shaft fixed while the arrowhead itself
     // travels from the contact point toward the actual world-space vector.
     const easedProgress = THREE.MathUtils.smoothstep(progress, 0, 1);
-    arrow.cone.position.y = length * (0.08 + 0.86 * easedProgress);
+    // Start the head a little above the contact origin. A head starting at
+    // the exact origin is hidden inside the ball at the normal/resultant
+    // hand-offs, making the force look like a short stray triangle. The
+    // shaft still stays anchored at the measured contact point and the head
+    // travels along that same vector.
+    arrow.cone.position.y = length * (0.20 + (endRatio - 0.20) * easedProgress);
     arrow.cone.updateMatrix();
   };
 
@@ -191,7 +215,9 @@ export function initRecordingEffects(deps: {
   };
 
   const setActiveCue = (): void => {
-    activeCue = [...cues].reverse().find((cue) => cue.isFocus) ?? [...cues].reverse()[0] ?? null;
+    // A quiet comparison ball may keep a ring alive, but it must never take
+    // over the force card or the explanation clock from the named focus ball.
+    activeCue = [...cues].reverse().find((cue) => cue.isFocus) ?? null;
   };
 
   const stageForAge = (age: number): ForceStage => {
@@ -203,7 +229,7 @@ export function initRecordingEffects(deps: {
   };
 
   const renderEventCard = (cue: ImpactCue, stage: ForceStage): void => {
-    if (!eventEl) return;
+    if (!eventEl || !deps.showCard) return;
     const title = `重点看${deps.focusBallLabel}路线 · ${cue.ballLabel}第 ${cue.bounceIndex} 跳`;
     const metrics = `|v∥| ${cue.contactSpeed.toFixed(2)} m/s · ${cue.before} → ${cue.after} rpm`;
     const line = (className: string, text: string, active: boolean): string =>
@@ -360,14 +386,17 @@ export function initRecordingEffects(deps: {
     cues.push(cue);
     setActiveCue();
 
-    if (eventEl && activeCue === cue) {
+    if (eventEl && deps.showCard && activeCue === cue) {
       renderEventCard(cue, 'pause');
       eventEl.classList.remove('visible', 'pulse');
       // Force the short pulse animation to restart for nearly simultaneous
       // blue/red contacts without introducing a timing dependency in physics.
       void eventEl.offsetWidth;
       eventEl.classList.add('visible', 'pulse');
-      eventTimer = CUE_LIFETIME_SECONDS + 0.35;
+      // Keep the explanatory card and its arrow on the same lifetime. The
+      // force source is trimmed at this boundary; a longer timer would leave
+      // a label floating after the vector had already been disposed.
+      eventTimer = CUE_LIFETIME_SECONDS;
     }
   };
 
@@ -394,14 +423,25 @@ export function initRecordingEffects(deps: {
       const gravityProgress = stageProgress(cue.age, FRICTION_FOCUS_END_SECONDS, SLIP_FOCUS_END_SECONDS);
       const normalProgress = stageProgress(cue.age, SLIP_FOCUS_END_SECONDS, NORMAL_FOCUS_END_SECONDS);
       const resultantProgress = stageProgress(cue.age, NORMAL_FOCUS_END_SECONDS, CUE_LIFETIME_SECONDS);
-      const updateArrow = (arrow: THREE.ArrowHelper, length: number, progress: number, factor: number): void => {
+      const updateArrow = (
+        arrow: THREE.ArrowHelper,
+        length: number,
+        progress: number,
+        factor: number,
+        arrowStage: ForceStage,
+        headEndRatio?: number,
+      ): void => {
         // Only the current stage owns an arrow. The shaft is a fixed, quiet
         // guide and the cone travels along it; no whole arrow enters from
         // outside the contact point.
-        moveArrowHead(arrow, length, progress);
-        const visible = factor > 0;
-        const shaftOpacity = visible ? opacity * arrowFocusFactor * ARROW_SHAFT_OPACITY * factor : 0;
-        const headOpacity = visible ? opacity * arrowFocusFactor * factor : 0;
+        moveArrowHead(arrow, length, progress, headEndRatio);
+        const visible = deps.showArrows && cue.stage === arrowStage && factor > 0;
+        // Force arrows are explanatory marks, not a second fading trail. Keep
+        // them readable through the complete labelled stage; the stageFactor
+        // still handles the short, deliberate hand-off between arrows.
+        const arrowOpacity = Math.max(0.82, opacity);
+        const shaftOpacity = visible ? arrowOpacity * arrowFocusFactor * ARROW_SHAFT_OPACITY * factor : 0;
+        const headOpacity = visible ? arrowOpacity * arrowFocusFactor * factor : 0;
         setArrowOpacity(arrow, shaftOpacity, headOpacity);
       };
       updateArrow(
@@ -409,24 +449,29 @@ export function initRecordingEffects(deps: {
         FRICTION_ARROW_LENGTH_MM,
         frictionProgress,
         stageFactor(cue.age, FORCE_PAUSE_SECONDS, FRICTION_FOCUS_END_SECONDS),
+        'friction',
       );
       updateArrow(
         cue.gravityArrow,
         GRAVITY_ARROW_LENGTH_MM,
         gravityProgress,
         stageFactor(cue.age, FRICTION_FOCUS_END_SECONDS, SLIP_FOCUS_END_SECONDS),
+        'gravity',
+        0.58,
       );
       updateArrow(
         cue.normalArrow,
         NORMAL_ARROW_LENGTH_MM,
         normalProgress,
         stageFactor(cue.age, SLIP_FOCUS_END_SECONDS, NORMAL_FOCUS_END_SECONDS),
+        'normal',
       );
       updateArrow(
         cue.resultantArrow,
         RESULTANT_ARROW_LENGTH_MM,
         resultantProgress,
         stageFactor(cue.age, NORMAL_FOCUS_END_SECONDS, CUE_LIFETIME_SECONDS),
+        'resultant',
       );
       const rubbingFactor = stageFactor(cue.age, FORCE_PAUSE_SECONDS, SLIP_FOCUS_END_SECONDS);
       cue.rubbingLine.material.opacity = opacity * rubbingFactor * arrowFocusFactor;

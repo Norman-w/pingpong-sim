@@ -36,15 +36,20 @@ const OVERVIEW_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
 // point is supplied by the measured impact event in main.ts, so the camera can
 // move to the actual second contact instead of an invented screen point.
 const CONTACT_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  { time: 0, position: [2050, 1180, 360], target: [725, 760, -775], fov: 40 },
-  { time: 0.8, position: [2050, 1180, 360], target: [725, 760, -775], fov: 40 },
-  { time: 20, position: [2050, 1180, 360], target: [725, 760, -775], fov: 40 },
+  // Frame the whole measured x-travel from the first to the second landing;
+  // the ball remains large enough to read while both contacts stay in shot.
+  { time: 0, position: [1850, 1050, 300], target: [1350, 760, -775], fov: 38 },
+  { time: 1.6, position: [1850, 1050, 300], target: [1350, 760, -775], fov: 38 },
+  { time: 20, position: [1850, 1050, 300], target: [1350, 760, -775], fov: 38 },
 ];
 
 const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  { time: 0, position: [1880, 1080, 280], target: [725, 760, -775], fov: 37 },
-  { time: 0.8, position: [1880, 1080, 280], target: [725, 760, -775], fov: 37 },
-  { time: 20, position: [1880, 1080, 280], target: [725, 760, -775], fov: 37 },
+  // The force explanation is a dedicated contact insert. It does not need
+  // the full flight path; it needs the ball, ring and one arrow large enough
+  // to read while the physical state is held at the measured impact.
+  { time: 0, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
+  { time: 1.6, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
+  { time: 20, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
 ];
 
 function keyframesForShot(shot: RecordingCameraShot): readonly RecordingCameraKeyframe[] {
@@ -71,6 +76,7 @@ interface RecordingCameraDeps {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   shot?: RecordingCameraShot;
+  focusAnchor?: THREE.Vector3;
   getFocusPoint?: () => THREE.Vector3 | null;
 }
 //#endregion
@@ -99,15 +105,24 @@ function phaseForTime(time: number): RecordingCameraPhase {
 export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraApi {
   const shot = deps.shot ?? 'overview';
   const keyframes = keyframesForShot(shot);
-  const focusAnchor = focusAnchorForShot(shot);
+  const focusAnchor = deps.focusAnchor?.clone() ?? focusAnchorForShot(shot);
+  // The base pose is written for the red/critical lane. Shift the entire
+  // pose to the blue standard lane before playback so the first real impact
+  // is already centered rather than causing a visible camera snap.
+  const baseTarget = new THREE.Vector3(1350, 760, -775);
+  // Keep the x framing centered on both landing points. Only the two launch
+  // lanes differ in z, so the standard take gets a z-only offset.
+  const anchorOffset = focusAnchor
+    ? new THREE.Vector3(0, 0, focusAnchor.z - baseTarget.z)
+    : new THREE.Vector3();
   let elapsedSeconds = 0;
   let appliedFov = Number.NaN;
   const smoothFocus = new THREE.Vector3();
   let hasSmoothFocus = false;
 
   const applyPose = (position: readonly number[], target: readonly number[], fov: number): void => {
-    deps.camera.position.set(position[0], position[1], position[2]);
-    deps.controls.target.set(target[0], target[1], target[2]);
+    deps.camera.position.set(position[0], position[1], position[2]).add(anchorOffset);
+    deps.controls.target.set(target[0], target[1], target[2]).add(anchorOffset);
     deps.camera.lookAt(deps.controls.target);
     deps.camera.fov = fov;
     deps.camera.updateProjectionMatrix();
@@ -139,8 +154,8 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
     toPositionScratch.fromArray(to.position);
     fromTargetScratch.fromArray(from.target);
     toTargetScratch.fromArray(to.target);
-    deps.camera.position.lerpVectors(fromPositionScratch, toPositionScratch, progress);
-    deps.controls.target.lerpVectors(fromTargetScratch, toTargetScratch, progress);
+    deps.camera.position.lerpVectors(fromPositionScratch, toPositionScratch, progress).add(anchorOffset);
+    deps.controls.target.lerpVectors(fromTargetScratch, toTargetScratch, progress).add(anchorOffset);
     deps.camera.lookAt(deps.controls.target);
     const fov = THREE.MathUtils.lerp(from.fov, to.fov, progress);
     if (fov !== appliedFov) {
@@ -149,10 +164,12 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
       appliedFov = fov;
     }
 
-    // Detail shots are still real camera moves. Once a measured contact is
-    // available, shift the held pose toward that contact with a short smooth
-    // blend. The overview take deliberately keeps the whole table visible.
-    const rawFocus = shot === 'overview' ? null : deps.getFocusPoint?.() ?? null;
+    // Detail shots deliberately hold their initial, measured landing frame.
+    // Moving the camera toward the predicted second landing while the ball is
+    // airborne reads as a director error and can make the net sweep across
+    // the foreground. The contact ring and trajectory carry the second event;
+    // the camera itself stays stable.
+    const rawFocus = null;
     if (rawFocus && focusAnchor) {
       if (!hasSmoothFocus) {
         // The base pose already sits on the first measured landing. Do not
@@ -165,7 +182,7 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
       // camera correction at 7× per second was visible as a cut on the
       // collision frame. Ease it over roughly a second so the pause frame
       // stays readable and the viewer can follow the outgoing arc.
-      smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * 1.25, 0, 1));
+      smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * 0.45, 0, 1));
       const focusDelta = smoothFocus.clone().sub(focusAnchor);
       deps.camera.position.add(focusDelta);
       deps.controls.target.add(focusDelta);

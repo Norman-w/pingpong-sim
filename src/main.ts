@@ -197,7 +197,11 @@ const recordingContactHoldSeconds = 3.0;
 const recordingContactRampOutSeconds = 1.40;
 // A real contact frame is held for the force callout. This is presentation
 // timing only; the resolver and its measured impulses are unchanged.
-const recordingImpactPauseSeconds = 1.20;
+// Keep the named ball on the measured contact point for the whole force take.
+// The source clip is trimmed to 7.8 s after its first contact; releasing the
+// ball at 6.8 s made the last second show an empty table while the resultant
+// arrow was still being explained.
+const recordingImpactPauseSeconds = recordingCameraShot === 'force' ? 7.80 : 1.20;
 // Between the first and second table contacts, keep a separate eased travel
 // phase. The collision model is unchanged; this only makes the measured arc
 // readable instead of letting the post-bounce flight flash past.
@@ -210,23 +214,31 @@ type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'
   ? requestedSpinMode
   : 'reversal';
+// The two launch lanes are deliberately separated in z.  Start each detail
+// camera on the lane that the narration actually follows; using one midpoint
+// anchor made the blue standard ball miss the first contact by a full lane.
+const recordingFocusAnchor = recordingMode === 'spin-reversal'
+  ? new THREE.Vector3(742, TABLE_TOP_Y + 8, recordingSpinMode === 'standard' ? -1137 : -777)
+  : undefined;
 const recordingCamera: RecordingCameraApi | null = recordingMode === 'spin-reversal'
   ? initRecordingCamera({
     camera,
     controls,
     shot: recordingCameraShot,
+    focusAnchor: recordingFocusAnchor,
     getFocusPoint: () => recordingCameraFocusPoint?.clone() ?? null,
   })
   : null;
-// Overview takes are the narrative/result chapters: they must show the ball
-// path and the measured outcome without a force card or vector competing for
-// attention. The dedicated force take is the only source allowed to render
-// contact arrows and the force explanation card.
-const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-reversal' && recordingCameraShot === 'force'
+// Contact and force takes both need a measured ring/rubbing mark. Only the
+// force take shows vectors and the small explanatory card; the contact take
+// stays visually clean so it reads as a physical close-up, not a dashboard.
+const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-reversal' && (recordingCameraShot === 'contact' || recordingCameraShot === 'force')
   ? initRecordingEffects({
     scene,
     tableTopY: TABLE_TOP_Y,
     focusBallLabel: recordingSpinMode === 'standard' ? '蓝球' : '红球',
+    showArrows: recordingCameraShot === 'force',
+    showCard: recordingCameraShot === 'force',
   })
   : null;
 const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
@@ -235,6 +247,7 @@ const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
 // take. Removing the mesh while subtitles and force cues are still explaining
 // the result created a several-second empty tail in the previous capture.
 const recordingPostSecondBounceSeconds = 1.10;
+const recordingPostSecondBounceSettleSeconds = 0.85;
 let recordingCycleElapsed = 0;
 let recordingLaunchPending = false;
 const recordingImpactCounts = new WeakMap<RapierBall, number>();
@@ -467,22 +480,39 @@ function retireCompletedRecordingBalls(deltaSeconds: number): void {
     if (ball.tableImpacts < ball.recordingMaxImpacts) continue;
     if (ball.recordingHoldAt === undefined) {
       // Let the outgoing post-bounce arc read for a moment, then hold the
-      // measured pose. This keeps the ball present for the data and force
-      // explanation beats instead of leaving a dead empty tail.
-      ball.recordingHoldAt = recordingCycleElapsed + recordingPostSecondBounceSeconds;
+      // measured pose. The contact pause is scheduled by the impact cue on
+      // the same frame, so it must be included before the outgoing arc. If it
+      // is omitted, settling starts while the collider is still on the table:
+      // velocity decays but the rendered position cannot advance.
+      ball.recordingHoldAt = recordingCycleElapsed
+        + recordingImpactPauseSeconds
+        + recordingPostSecondBounceSeconds;
     }
-    if (!ball.recordingHeld && recordingCycleElapsed >= ball.recordingHoldAt) {
-      const position = ball.body.translation();
+    if (!ball.recordingSettling && !ball.recordingHeld && recordingCycleElapsed >= ball.recordingHoldAt) {
+      // Do not snap the outgoing ball to a frozen pose. Remove gravity at the
+      // end of the explanatory arc, then let its measured velocity decay over
+      // a short ease-out. This keeps the result beat present without a
+      // non-collision frame where velocity suddenly becomes exactly zero.
+      ball.recordingSettling = true;
+      ball.recordingSettleEndAt = recordingCycleElapsed + recordingPostSecondBounceSettleSeconds;
       ball.body.setGravityScale(0, true);
-      ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      ball.body.setTranslation(position, true);
-      ball.recordingHeld = true;
     }
-    if (ball.recordingHeld) {
-      // Rapier receives zero velocity above, but explicitly reassert it while
-      // the capture clock continues so a held ball cannot drift from solver
-      // residuals or a later scene update.
+    if (ball.recordingSettling && !ball.recordingHeld) {
+      const velocity = ball.body.linvel();
+      const decay = Math.exp(-Math.max(0, deltaSeconds) / 0.38);
+      ball.body.setLinvel({
+        x: velocity.x * decay,
+        y: velocity.y * decay,
+        z: velocity.z * decay,
+      }, true);
+      if (ball.recordingSettleEndAt !== undefined && recordingCycleElapsed >= ball.recordingSettleEndAt) {
+        ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        ball.recordingSettling = false;
+        ball.recordingHeld = true;
+      }
+    } else if (ball.recordingHeld) {
+      // Reassert the final pose while subtitles and the conclusion beat finish.
       ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     }
@@ -592,7 +622,8 @@ function updateRecordingChapter(): void {
   if (!recordingCamera) return;
   const chapter = document.getElementById('spin-recording-chapter');
   if (!chapter) return;
-  document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > 4.2);
+  const titleHoldSeconds = recordingCameraShot === 'overview' ? 4.2 : 1.8;
+  document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > titleHoldSeconds);
   if (recordingImpactPauseRemaining > 0) {
     chapter.textContent = recordingCameraShot === 'force'
       ? '接触停帧 · 先看接触点，再看一个力'
@@ -757,7 +788,9 @@ function animate(): void {
   // frame that would make the outgoing arc jump.
   if (!impactPauseActive) startRecordingBetweenBounceIfNeeded();
   const recordingScale = impactPauseActive ? 0 : recordingContactPhysicsScale();
-  physicsStep(elapsedSeconds * recordingScale);
+  physicsStep(elapsedSeconds * recordingScale, {
+    smoothRecording: recordingMode === 'spin-reversal',
+  });
   if (impactPauseActive) recordingImpactPauseRemaining = Math.max(0, recordingImpactPauseRemaining - elapsedSeconds);
   else {
     advanceRecordingContactSlowPhase(elapsedSeconds);

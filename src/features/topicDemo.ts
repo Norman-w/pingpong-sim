@@ -457,6 +457,8 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
       // measured pose so the result beat never cuts to an empty table.
       ball.recordingMaxImpacts = 2;
       ball.recordingHoldAt = undefined;
+      ball.recordingSettling = false;
+      ball.recordingSettleEndAt = undefined;
       ball.recordingHeld = false;
       ball.recordingColor = launch.color;
     }
