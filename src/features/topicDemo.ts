@@ -187,6 +187,10 @@ function renderSpinReversal(mode: SpinReversalMode): void {
     button.setAttribute('aria-pressed', String(button.dataset.spinProfile === mode));
   });
   clearDemoLines();
+  // The recording uses the moving balls as the visual proof. The long
+  // trajectory splines belong to the interactive analysis view and make a
+  // capture look like a debug page instead of a directed explanation.
+  if (new URLSearchParams(window.location.search).get('recording') === 'spin-reversal') return;
   if (!demoActive) return;
   for (const line of buildSpinTrajectoryLines(run)) {
     deps.scene.add(line);

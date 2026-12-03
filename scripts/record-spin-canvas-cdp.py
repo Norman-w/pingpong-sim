@@ -162,6 +162,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fps", type=int, choices=(30, 60), default=60)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--telemetry-out", type=Path)
+    parser.add_argument("--no-captions", action="store_true", help="leave subtitle rendering to the editor")
     parser.add_argument("--port", type=int, default=9225)
     parser.add_argument(
         "--chrome",
@@ -180,9 +181,10 @@ def main() -> None:
         old_frame.unlink()
 
     profile_dir = Path(tempfile.mkdtemp(prefix="pingpong-cdp-"))
+    captions_query = "&recordingCaptions=0" if args.no_captions else ""
     url = (
         "http://192.168.7.187:5173/pingpong-sim/"
-        f"?recording=spin-reversal&recordingFps={args.fps}&mode={args.mode}&recordingShot={args.shot}&manual=1"
+        f"?recording=spin-reversal&recordingFps={args.fps}&mode={args.mode}&recordingShot={args.shot}&manual=1{captions_query}"
     )
     chrome_args = [
         str(args.chrome),

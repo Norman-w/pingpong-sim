@@ -169,6 +169,7 @@ const recordingMode = new URLSearchParams(window.location.search).get('recording
 const requestedSpinMode = new URLSearchParams(window.location.search).get('mode');
 const requestedRecordingFps = Number(new URLSearchParams(window.location.search).get('recordingFps'));
 const requestedRecordingShot = new URLSearchParams(window.location.search).get('recordingShot');
+const recordingCaptionsEnabled = new URLSearchParams(window.location.search).get('recordingCaptions') !== '0';
 // The external capture target is 60 fps by default. A capped elapsed step
 // keeps one long browser hitch from teleporting the ball across a whole
 // capture interval; the browser can hold the previous canvas frame instead.
@@ -178,6 +179,7 @@ const recordingCaptureFps = Number.isFinite(requestedRecordingFps) && requestedR
 const recordingCameraShot: RecordingCameraShot = requestedRecordingShot === 'contact' || requestedRecordingShot === 'force'
   ? requestedRecordingShot
   : 'overview';
+if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = recordingCameraShot;
 // Keep the measured collision and make the contact readable in the recording.
 // The resolver still receives the same physical velocities and applies the
 // same impulses; these scales only stretch presentation time for the take.
@@ -247,6 +249,7 @@ let recordingBetweenBouncePhase: RecordingBetweenBouncePhase = 'idle';
 let recordingBetweenBouncePhaseElapsed = 0;
 let recordingBetweenBouncePending = false;
 let recordingFocusPoint: THREE.Vector3 | null = null;
+let recordingFocusImpact = 0;
 
 const recordingPhaseLabels: Record<RecordingCameraPhase, string> = {
   establish: '开场 · 先看两球的起始状态',
@@ -268,6 +271,7 @@ async function startRecordingSpinCycle(): Promise<void> {
   recordingBetweenBouncePhaseElapsed = 0;
   recordingBetweenBouncePending = false;
   recordingFocusPoint = null;
+  recordingFocusImpact = 0;
   recordingEffects?.reset();
   recordingCamera?.reset();
   try {
@@ -550,6 +554,7 @@ function updateRecordingImpactCues(): void {
           recordingBetweenBouncePhaseElapsed = 0;
         }
       }
+      recordingFocusImpact = Math.max(recordingFocusImpact, item.impact);
       recordingImpactPauseRemaining = Math.max(recordingImpactPauseRemaining, recordingImpactPauseSeconds);
     }
   }
@@ -559,6 +564,7 @@ function updateRecordingChapter(): void {
   if (!recordingCamera) return;
   const chapter = document.getElementById('spin-recording-chapter');
   if (!chapter) return;
+  document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > 4.2);
   if (recordingImpactPauseRemaining > 0) {
     chapter.textContent = recordingCameraShot === 'force'
       ? '接触停帧 · 先看接触点，再看一个力'
@@ -580,6 +586,48 @@ function updateRecordingChapter(): void {
   } else {
     chapter.textContent = recordingPhaseLabels[recordingCamera.phase()];
   }
+}
+
+function updateRecordingCaption(): void {
+  if (recordingMode !== 'spin-reversal') return;
+  const caption = document.getElementById('spin-recording-caption');
+  const textEl = document.getElementById('spin-recording-caption-text');
+  if (!caption || !textEl) return;
+  if (!recordingCaptionsEnabled) {
+    caption.classList.remove('visible');
+    return;
+  }
+  let text = '同一张球台，只改变出手时的下旋大小。';
+  let accent = '#54d6ff';
+  if (recordingImpactPauseRemaining > 0) {
+    text = recordingCameraShot === 'force'
+      ? '先停在蹭台这一瞬间：接下来一次只看一个力。'
+      : recordingFocusImpact >= 2
+        ? recordingSpinMode === 'standard'
+          ? '第二跳之后，蓝球的下旋还在，只是明显减弱。'
+          : recordingSpinMode === 'critical'
+            ? '第二跳之后，红球先经过“接近不转”。'
+            : '第二跳之后，红球的转速越过零，方向变了。'
+        : '第一跳：台面对球的摩擦，先把下旋削弱。';
+    accent = recordingFocusImpact >= 2 && recordingSpinMode === 'reversal' ? '#ff5d73' : '#ffd166';
+  } else if (recordingContactSlowPhase !== 'idle') {
+    text = '慢下来，只为了看清球蹭到台面的那一下。';
+    accent = '#ffd166';
+  } else if (recordingBetweenBouncePhase !== 'idle') {
+    text = '两跳之间球路可以慢；转向只在蹭台那一刻发生。';
+    accent = '#9ceaff';
+  } else if (recordingCycleElapsed < 1.5) {
+    text = recordingCameraShot === 'force'
+      ? '停在蹭台这一刻：先看摩擦，再看台面托力。'
+      : recordingSpinMode === 'standard'
+        ? '蓝球：正常摩擦，落台后下旋变小，但不会自己翻面。'
+        : recordingSpinMode === 'critical'
+          ? '红球：摩擦接近临界，第二跳后会贴近不转。'
+          : '红球：只把台面摩擦调高，看看第二跳会不会翻面。';
+  }
+  textEl.textContent = text;
+  caption.style.borderBottomColor = accent;
+  caption.classList.add('visible');
 }
 
 setResetMachineOnClear(() => {
@@ -679,6 +727,7 @@ function animate(): void {
   trackingReplayApi.updateReplay(elapsedSeconds);
   recordingCamera?.update(elapsedSeconds);
   updateRecordingChapter();
+  updateRecordingCaption();
 
   for (const ball of getBalls()) {
     const meta = machineBallMeta.get(ball.body);

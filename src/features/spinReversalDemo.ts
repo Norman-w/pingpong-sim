@@ -154,8 +154,7 @@ export function spinRecordingMetricsHtml(run: SpinReversalRun): string {
   const comparisonFocusClass = focus.tone === 'standard' ? '' : ' is-focus';
   const comparisonSignedRpm = `${comparisonRpm > 0 ? '+' : ''}${Math.round(comparisonRpm)}`;
   return `<div class="recording-data-head">` +
-    `<div><span class="recording-data-kicker">SIMULATION DATA</span><strong>碰台后 · 旋转读数</strong></div>` +
-    `<span class="recording-data-live">3D / LIVE</span>` +
+    `<div><span class="recording-data-kicker">碰台后的结果</span><strong>转速读数</strong></div>` +
     `</div>` +
     `<div class="recording-data-focus ${focus.tone}"><span class="recording-data-focus-dot"></span><span>${focus.label}</span></div>` +
     `<div class="recording-data-row blue${standardFocusClass}">` +
