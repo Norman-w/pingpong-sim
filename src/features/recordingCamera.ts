@@ -185,7 +185,8 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
       // camera correction at 7× per second was visible as a cut on the
       // collision frame. Ease it over roughly a second so the pause frame
       // stays readable and the viewer can follow the outgoing arc.
-      smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * 0.45, 0, 1));
+      const focusFollowRate = shot === 'contact' ? 1.8 : 0.45;
+      smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * focusFollowRate, 0, 1));
       const focusDelta = smoothFocus.clone().sub(focusAnchor);
       deps.camera.position.add(focusDelta);
       deps.controls.target.add(focusDelta);

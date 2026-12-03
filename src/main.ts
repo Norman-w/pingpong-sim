@@ -209,7 +209,10 @@ const recordingContactRampOutSeconds = 1.40;
 const recordingImpactPauseSeconds = recordingCameraShot === 'force'
   ? 7.80
   : recordingCameraShot === 'contact'
-    ? 2.00
+    // Keep a short, readable contact marker, then let the first bounce happen
+    // under the result caption. A multi-second freeze made the key question
+    // unanswerable: the ball was visible, but it never appeared to rebound.
+    ? 0.65
     : 1.20;
 // Between the first and second table contacts, keep a separate eased travel
 // phase. The collision model is unchanged; this only makes the measured arc
@@ -218,6 +221,11 @@ const recordingBetweenBounceScale = 0.16;
 const recordingBetweenBounceStartScale = 0.11;
 const recordingBetweenBounceRampInSeconds = 1.10;
 const recordingBetweenBounceRampOutSeconds = 1.80;
+// The opening contact shot is about the result of the first bounce. Keep its
+// camera on that measured landing while the ball rises and the coloured seam
+// continues to turn; following the predicted second landing too early lets
+// the net post become the subject before the first result is understood.
+const recordingFirstBounceFocusHoldSeconds = 3.20;
 type RecordingContactSlowPhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'
@@ -668,10 +676,36 @@ function updateRecordingChapter(): void {
 
 function updateRecordingCameraFocus(): void {
   if (recordingMode !== 'spin-reversal') return;
+  if (
+    recordingCameraShot === 'contact' &&
+    recordingFocusImpact === 1 &&
+    recordingImpactPauseRemaining <= 0 &&
+    recordingBetweenBouncePhase !== 'idle'
+  ) {
+    const focusColor = recordingSpinMode === 'standard' ? 0x54d6ff : 0xff5d73;
+    const focusBall = getBalls().find(ball => ball.recordingColor === focusColor);
+    if (focusBall) {
+      const position = focusBall.body.translation();
+      // Follow the outgoing ball in the same shot instead of cutting to the
+      // predicted second landing. Keeping the target just below the ball
+      // leaves the table and the first contact ring in the lower frame while
+      // the coloured seam remains readable through the rise.
+      recordingCameraFocusPoint = new THREE.Vector3(
+        position.x * 1000,
+        position.y * 1000 - 80,
+        position.z * 1000,
+      );
+    }
+  }
   // Keep the first-contact camera locked during the real contact pause. Once
   // that explanation window ends, ease toward the predicted second landing so
   // the next contact is already in frame before it happens.
-  if (recordingScheduledCameraFocusPoint && recordingFocusImpact === 1 && recordingImpactPauseRemaining <= 0) {
+  if (
+    recordingScheduledCameraFocusPoint &&
+    recordingFocusImpact === 1 &&
+    recordingImpactPauseRemaining <= 0 &&
+    (recordingCameraShot !== 'contact' || recordingCycleElapsed >= recordingFirstBounceFocusHoldSeconds)
+  ) {
     recordingCameraFocusPoint = recordingScheduledCameraFocusPoint;
     recordingScheduledCameraFocusPoint = null;
   }
