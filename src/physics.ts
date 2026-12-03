@@ -51,9 +51,8 @@ export interface RapierBall {
   tableImpactHistory: TableImpactEvent[];
   /** Recording-only lifecycle controls; normal demos leave these undefined. */
   recordingMaxImpacts?: number;
-  recordingStopAt?: number;
-  recordingFadeStartAt?: number;
-  recordingFadeProgress?: number;
+  recordingHoldAt?: number;
+  recordingHeld?: boolean;
   /** Recording-only colour used for contact cues; physics never reads it. */
   recordingColor?: number;
 }

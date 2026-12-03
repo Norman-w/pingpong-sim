@@ -215,7 +215,7 @@ const recordingCamera: RecordingCameraApi | null = recordingMode === 'spin-rever
     camera,
     controls,
     shot: recordingCameraShot,
-    getFocusPoint: () => recordingFocusPoint?.clone() ?? null,
+    getFocusPoint: () => recordingCameraFocusPoint?.clone() ?? null,
   })
   : null;
 // Overview takes are the narrative/result chapters: they must show the ball
@@ -230,13 +230,11 @@ const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-rev
   })
   : null;
 const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
-// Keep the ball visible while it leaves the table after the second contact.
-// The old 0.28 s cleanup window made the sphere disappear before the viewer
-// could see the outgoing arc. Hold the physical trajectory first, then use a
-// long fade so the exit reads as a deliberate end of the shot.
-const recordingPostSecondBounceSeconds = 2.20;
-const recordingPostSecondBounceFadeLeadSeconds = 0.80;
-const recordingPostSecondBounceFadeDurationSeconds = 1.20;
+// Keep the ball visible after the second contact. Once the short outgoing arc
+// has been shown, freeze the measured post-bounce pose for the rest of the
+// take. Removing the mesh while subtitles and force cues are still explaining
+// the result created a several-second empty tail in the previous capture.
+const recordingPostSecondBounceSeconds = 1.10;
 let recordingCycleElapsed = 0;
 let recordingLaunchPending = false;
 const recordingImpactCounts = new WeakMap<RapierBall, number>();
@@ -248,7 +246,9 @@ let recordingContactSlowTriggerCounts = new WeakMap<RapierBall, number>();
 let recordingBetweenBouncePhase: RecordingBetweenBouncePhase = 'idle';
 let recordingBetweenBouncePhaseElapsed = 0;
 let recordingBetweenBouncePending = false;
-let recordingFocusPoint: THREE.Vector3 | null = null;
+let recordingCameraFocusPoint: THREE.Vector3 | null = null;
+let recordingScheduledCameraFocusPoint: THREE.Vector3 | null = null;
+let recordingPendingCameraFocusPoint: THREE.Vector3 | null = null;
 let recordingFocusImpact = 0;
 
 const recordingPhaseLabels: Record<RecordingCameraPhase, string> = {
@@ -270,7 +270,9 @@ async function startRecordingSpinCycle(): Promise<void> {
   recordingBetweenBouncePhase = 'idle';
   recordingBetweenBouncePhaseElapsed = 0;
   recordingBetweenBouncePending = false;
-  recordingFocusPoint = null;
+  recordingCameraFocusPoint = null;
+  recordingScheduledCameraFocusPoint = null;
+  recordingPendingCameraFocusPoint = null;
   recordingFocusImpact = 0;
   recordingEffects?.reset();
   recordingCamera?.reset();
@@ -290,6 +292,20 @@ function secondsToNextTableContact(ball: RapierBall): number | null {
   const discriminant = velocity.y ** 2 + 2 * 9.81 * heightAboveContact;
   if (discriminant <= 0) return null;
   const seconds = (velocity.y + Math.sqrt(discriminant)) / 9.81;
+  return seconds >= 0 ? seconds : null;
+}
+
+function secondsToProjectedNextContactAfterBounce(ball: RapierBall): number | null {
+  const position = ball.body.translation();
+  const velocity = ball.body.linvel();
+  const heightAboveContact = position.y - TABLE_CONTACT_Y;
+  const discriminant = velocity.y ** 2 + 2 * 9.81 * heightAboveContact;
+  if (discriminant <= 0) return null;
+  const root = Math.sqrt(discriminant);
+  // The positive root of y(t)=h+v*t−g*t²/2 is the next descending crossing,
+  // whether the ball is currently rising or falling. This helper is only for
+  // a camera pre-focus prediction.
+  const seconds = (velocity.y + root) / 9.81;
   return seconds >= 0 ? seconds : null;
 }
 
@@ -432,13 +448,10 @@ function updateRecordingFocusVisuals(): void {
   for (const ball of getBalls()) {
     if (ball.recordingColor === undefined) continue;
     // Keep the selected path fully readable and deliberately recede the
-    // comparison path. The fade factor is applied after the focus factor so
-    // the post-second-bounce exit remains smooth for either ball.
-    const fadeOpacity = ball.recordingFadeProgress === undefined
-      ? 1
-      : 1 - ball.recordingFadeProgress;
+    // comparison path. A held post-bounce pose remains visible while the
+    // subtitle/data beat finishes; it must not fade into an empty stage.
     const focusOpacity = ball.recordingColor === focusColor ? 1 : 0.24;
-    setRecordingBallOpacity(ball, fadeOpacity * focusOpacity);
+    setRecordingBallOpacity(ball, focusOpacity);
   }
 }
 
@@ -449,39 +462,30 @@ function disposeRecordingBallMaterial(ball: RapierBall): void {
 
 function retireCompletedRecordingBalls(deltaSeconds: number): void {
   if (recordingMode !== 'spin-reversal') return;
-  const retire: RapierBall[] = [];
   for (const ball of [...getBalls()]) {
     if (ball.recordingMaxImpacts === undefined) continue;
-    if (ball.tableImpacts >= ball.recordingMaxImpacts && ball.recordingStopAt === undefined) {
-      // `ball.t` is the slowed physical clock. Using it here allowed the
-      // next bounce to arrive before the visual retirement deadline. The
-      // retirement/fade window is a presentation window, so use the capture
-      // clock and keep the outgoing arc visible for the promised duration.
-      ball.recordingStopAt = recordingCycleElapsed + recordingPostSecondBounceSeconds;
-      ball.recordingFadeStartAt = Math.max(
-        recordingCycleElapsed,
-        ball.recordingStopAt - recordingPostSecondBounceFadeLeadSeconds,
-      );
-      ball.recordingFadeProgress = 0;
+    if (ball.tableImpacts < ball.recordingMaxImpacts) continue;
+    if (ball.recordingHoldAt === undefined) {
+      // Let the outgoing post-bounce arc read for a moment, then hold the
+      // measured pose. This keeps the ball present for the data and force
+      // explanation beats instead of leaving a dead empty tail.
+      ball.recordingHoldAt = recordingCycleElapsed + recordingPostSecondBounceSeconds;
     }
-    if (
-      ball.recordingFadeStartAt !== undefined &&
-      recordingCycleElapsed >= ball.recordingFadeStartAt &&
-      ball.recordingFadeProgress !== undefined
-    ) {
-      ball.recordingFadeProgress = Math.min(
-        1,
-        ball.recordingFadeProgress + Math.max(0, deltaSeconds) / recordingPostSecondBounceFadeDurationSeconds,
-      );
-      setRecordingBallOpacity(ball, 1 - ball.recordingFadeProgress);
+    if (!ball.recordingHeld && recordingCycleElapsed >= ball.recordingHoldAt) {
+      const position = ball.body.translation();
+      ball.body.setGravityScale(0, true);
+      ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      ball.body.setTranslation(position, true);
+      ball.recordingHeld = true;
     }
-    if (ball.recordingStopAt !== undefined && recordingCycleElapsed >= ball.recordingStopAt) retire.push(ball);
-  }
-  for (const ball of retire) {
-    scene.remove(ball.mesh);
-    disposeRecordingBallMaterial(ball);
-    machineBallMeta.delete(ball.body);
-    removeBall(ball);
+    if (ball.recordingHeld) {
+      // Rapier receives zero velocity above, but explicitly reassert it while
+      // the capture clock continues so a held ball cannot drift from solver
+      // residuals or a later scene update.
+      ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
   }
 }
 
@@ -531,11 +535,35 @@ function updateRecordingImpactCues(): void {
       );
     }
     if (ball.recordingColor === focusColor) {
-      recordingFocusPoint = new THREE.Vector3(
+      const nextFocusPoint = new THREE.Vector3(
         ball.lastTableImpact.x * 1000,
         TABLE_TOP_Y + 8,
         ball.lastTableImpact.z * 1000,
       );
+      if (item.impact === 1 || recordingCameraFocusPoint === null) {
+        // The detail camera starts on the measured first landing. The second
+        // landing is promoted only after its pause so the contact explanation
+        // remains locked to one point instead of panning on the impact frame.
+        recordingCameraFocusPoint = nextFocusPoint.clone();
+        if (item.impact === 1) {
+          // Predict the next contact from the just-resolved physical state.
+          // This is only a camera cue: Rapier remains the source of truth for
+          // the actual second landing. Starting this move after the first
+          // pause keeps the second landing in frame without a collision cut.
+          const secondsToNextImpact = secondsToProjectedNextContactAfterBounce(ball);
+          if (secondsToNextImpact !== null) {
+            const position = ball.body.translation();
+            const velocity = ball.body.linvel();
+            recordingScheduledCameraFocusPoint = new THREE.Vector3(
+              (position.x + velocity.x * secondsToNextImpact) * 1000,
+              TABLE_TOP_Y + 8,
+              (position.z + velocity.z * secondsToNextImpact) * 1000,
+            );
+          }
+        }
+      } else {
+        recordingPendingCameraFocusPoint = nextFocusPoint.clone();
+      }
       if (item.impact === 1) {
         recordingBetweenBouncePending = true;
         // The contact cue remains on screen for its force explanation. The
@@ -585,6 +613,23 @@ function updateRecordingChapter(): void {
     chapter.textContent = `第一跳→第二跳 · ${phaseLabel}`;
   } else {
     chapter.textContent = recordingPhaseLabels[recordingCamera.phase()];
+  }
+}
+
+function updateRecordingCameraFocus(): void {
+  if (recordingMode !== 'spin-reversal') return;
+  // Keep the first-contact camera locked during the real contact pause. Once
+  // that explanation window ends, ease toward the predicted second landing so
+  // the next contact is already in frame before it happens.
+  if (recordingScheduledCameraFocusPoint && recordingFocusImpact === 1 && recordingImpactPauseRemaining <= 0) {
+    recordingCameraFocusPoint = recordingScheduledCameraFocusPoint;
+    recordingScheduledCameraFocusPoint = null;
+  }
+  // The actual second-contact measurement supersedes the prediction only after
+  // its pause. This is a tiny correction, not a collision-frame camera cut.
+  if (recordingPendingCameraFocusPoint && recordingFocusImpact >= 2 && recordingImpactPauseRemaining <= 0) {
+    recordingCameraFocusPoint = recordingPendingCameraFocusPoint;
+    recordingPendingCameraFocusPoint = null;
   }
 }
 
@@ -725,6 +770,7 @@ function animate(): void {
   recordingEffects?.update(elapsedSeconds);
   trackingDemoApi.updateTrackingDemo(now, elapsedSeconds);
   trackingReplayApi.updateReplay(elapsedSeconds);
+  updateRecordingCameraFocus();
   recordingCamera?.update(elapsedSeconds);
   updateRecordingChapter();
   updateRecordingCaption();

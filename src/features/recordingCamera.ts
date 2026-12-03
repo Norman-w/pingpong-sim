@@ -30,21 +30,21 @@ const OVERVIEW_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
   { time: 20, position: [2850, 1450, 800], target: [1700, 700, -762.5], fov: 46 },
 ];
 
-// Detail takes keep one calm dolly, then hold a close three-dimensional view.
-// The focus point is supplied by the measured impact event in main.ts, so the
-// camera can move to the actual contact instead of an invented screen point.
+// Detail takes begin on the first measured contact, not on a wide establishing
+// view. The first bounce happens about 0.22 s into a take; a wide-to-close
+// move that starts at t=0 makes the important contact unreadable. The focus
+// point is supplied by the measured impact event in main.ts, so the camera can
+// move to the actual second contact instead of an invented screen point.
 const CONTACT_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  { time: 0, position: [3900, 1750, 1250], target: [1320, 650, -762.5], fov: 48 },
-  { time: 0.55, position: [3900, 1750, 1250], target: [1320, 650, -762.5], fov: 48 },
-  { time: 1.8, position: [2350, 1120, 460], target: [1150, 760, -762.5], fov: 42 },
-  { time: 20, position: [2350, 1120, 460], target: [1150, 760, -762.5], fov: 42 },
+  { time: 0, position: [2050, 1180, 360], target: [725, 760, -775], fov: 40 },
+  { time: 0.8, position: [2050, 1180, 360], target: [725, 760, -775], fov: 40 },
+  { time: 20, position: [2050, 1180, 360], target: [725, 760, -775], fov: 40 },
 ];
 
 const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  { time: 0, position: [3600, 1500, 1050], target: [1320, 650, -762.5], fov: 48 },
-  { time: 0.55, position: [3600, 1500, 1050], target: [1320, 650, -762.5], fov: 48 },
-  { time: 1.9, position: [1850, 980, 260], target: [1050, 760, -762.5], fov: 38 },
-  { time: 20, position: [1850, 980, 260], target: [1050, 760, -762.5], fov: 38 },
+  { time: 0, position: [1880, 1080, 280], target: [725, 760, -775], fov: 37 },
+  { time: 0.8, position: [1880, 1080, 280], target: [725, 760, -775], fov: 37 },
+  { time: 20, position: [1880, 1080, 280], target: [725, 760, -775], fov: 37 },
 ];
 
 function keyframesForShot(shot: RecordingCameraShot): readonly RecordingCameraKeyframe[] {
@@ -54,8 +54,8 @@ function keyframesForShot(shot: RecordingCameraShot): readonly RecordingCameraKe
 }
 
 function focusAnchorForShot(shot: RecordingCameraShot): THREE.Vector3 | null {
-  if (shot === 'contact') return new THREE.Vector3(1150, 760, -762.5);
-  if (shot === 'force') return new THREE.Vector3(1050, 760, -762.5);
+  if (shot === 'contact') return new THREE.Vector3(725, 760, -775);
+  if (shot === 'force') return new THREE.Vector3(725, 760, -775);
   return null;
 }
 //#endregion
@@ -155,11 +155,17 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
     const rawFocus = shot === 'overview' ? null : deps.getFocusPoint?.() ?? null;
     if (rawFocus && focusAnchor) {
       if (!hasSmoothFocus) {
-        smoothFocus.copy(rawFocus);
+        // The base pose already sits on the first measured landing. Do not
+        // introduce a correction on the first event; later focus changes are
+        // scheduled by the measured flight and eased by the same path.
+        smoothFocus.copy(focusAnchor);
         hasSmoothFocus = true;
-      } else {
-        smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * 7, 0, 1));
       }
+      // The second contact changes the measured focus by about a metre. A
+      // camera correction at 7× per second was visible as a cut on the
+      // collision frame. Ease it over roughly a second so the pause frame
+      // stays readable and the viewer can follow the outgoing arc.
+      smoothFocus.lerp(rawFocus, THREE.MathUtils.clamp(deltaSeconds * 1.25, 0, 1));
       const focusDelta = smoothFocus.clone().sub(focusAnchor);
       deps.camera.position.add(focusDelta);
       deps.controls.target.add(focusDelta);

@@ -453,10 +453,11 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
     ball.body.setAngvel(solution.angularVelocity, true);
     if (recordingSpinDemo) {
       // The recording shot is about the first two table contacts. Let the
-      // rigid body complete the short post-bounce rise, then retire it so a
-      // later cycle never teleports an old ball back to the launch point.
+      // Let the rigid body complete the two-contact arc, then hold its final
+      // measured pose so the result beat never cuts to an empty table.
       ball.recordingMaxImpacts = 2;
-      ball.recordingStopAt = undefined;
+      ball.recordingHoldAt = undefined;
+      ball.recordingHeld = false;
       ball.recordingColor = launch.color;
     }
     if (index === 1) trackedBall = ball;
