@@ -246,27 +246,36 @@ def main() -> None:
             time.sleep(0.5)
             info = evaluate(
                 cdp,
-                "({hidden:document.hidden,canvas:document.querySelector('canvas') && [document.querySelector('canvas').width,document.querySelector('canvas').height],queue:window.__pingpongManualQueue()})",
+                "({ready:document.readyState,hidden:document.hidden,canvas:document.querySelector('canvas') && [document.querySelector('canvas').width,document.querySelector('canvas').height],queue:window.__pingpongManualQueue(),counter:!!document.getElementById('bc')})",
             )
-            if info.get("canvas") == [1920, 1080]:
+            if info.get("canvas") == [1920, 1080] and info.get("queue", 0) >= 1 and info.get("counter"):
                 break
-        if info.get("canvas") != [1920, 1080]:
+        if info.get("canvas") != [1920, 1080] or info.get("queue", 0) < 1 or not info.get("counter"):
             raise RuntimeError(f"unexpected capture canvas: {info}")
 
         timestamp = 0.0
         for _ in range(6):
-            evaluate(cdp, f"window.__pingpongManualFrame({timestamp})")
+            advanced = evaluate(cdp, f"window.__pingpongManualFrame({timestamp})")
+            if advanced is not True:
+                raise RuntimeError(f"manual frame did not advance during warmup: {info}")
             timestamp += 1000 / args.fps
             time.sleep(0.03)
 
         telemetry: list[dict[str, Any]] = []
         for index in range(args.frames):
-            evaluate(cdp, f"window.__pingpongManualFrame({timestamp})")
+            capture_started = time.monotonic()
+            advanced = evaluate(cdp, f"window.__pingpongManualFrame({timestamp})")
+            if advanced is not True:
+                queue = evaluate(cdp, "window.__pingpongManualQueue()")
+                raise RuntimeError(f"manual frame {index} did not advance (queue={queue})")
             if args.telemetry_out:
+                telemetry_started = time.monotonic()
                 telemetry.append(
                     {
                         "frame": index,
                         "time": timestamp / 1000,
+                        "manualFrameAdvanced": advanced,
+                        "manualQueue": evaluate(cdp, "window.__pingpongManualQueue()"),
                         "chapter": evaluate(cdp, "document.getElementById('spin-recording-chapter')?.textContent || ''"),
                         "balls": evaluate(
                             cdp,
@@ -274,6 +283,7 @@ def main() -> None:
                         ),
                     }
                 )
+                telemetry[-1]["telemetryMs"] = round((time.monotonic() - telemetry_started) * 1000, 3)
             screenshot = cdp.call(
                 "Page.captureScreenshot",
                 {"format": "png", "fromSurface": True, "captureBeyondViewport": False},
@@ -282,6 +292,8 @@ def main() -> None:
             if not encoded:
                 raise RuntimeError(f"screenshot failed: {screenshot}")
             (args.out_dir / f"{index:06d}.png").write_bytes(base64.b64decode(encoded))
+            if args.telemetry_out:
+                telemetry[-1]["captureMs"] = round((time.monotonic() - capture_started) * 1000, 3)
             timestamp += 1000 / args.fps
             if index % 60 == 0:
                 print(f"frame {index}/{args.frames}", flush=True)

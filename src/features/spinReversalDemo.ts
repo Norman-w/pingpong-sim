@@ -168,7 +168,8 @@ export function spinRecordingMetricsHtml(run: SpinReversalRun): string {
       `<div class="recording-data-copy"><b>红球</b><span>${comparisonLabel} · ${outcome}</span></div>` +
       `<strong class="recording-data-state red">${run.comparison.finalSense === 'topspin' ? '上旋' : run.comparison.finalSense === 'backspin' ? '下旋' : '近零'}</strong>` +
     `</div>` +
-    `<div class="recording-data-rpm"><span>仿真计算值</span><strong><i class="blue">蓝 ${Math.round(standardRpm)} rpm</i><i class="red">红 ${comparisonSignedRpm} rpm</i></strong></div>` +
+    `<div class="recording-data-rpm"><span>带符号转速 · 仿真计算值</span><strong><i class="blue">蓝 ${Math.round(standardRpm)} RPM</i><i class="red">红 ${comparisonSignedRpm} RPM</i></strong></div>` +
+    `<div class="recording-data-legend">正值＝上旋 · 负值＝下旋 · 接近 0＝近零　单位：转/分钟</div>` +
     `<div class="recording-data-foot"><span class="recording-data-foot-dot"></span>同一球台 · 只调整出手时的下旋</div>`;
 }
 

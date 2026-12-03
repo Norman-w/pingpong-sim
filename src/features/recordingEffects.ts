@@ -11,7 +11,7 @@ const CUE_LIFETIME_SECONDS = 6.4;
 const CUE_START_RADIUS_MM = 28;
 const CUE_END_RADIUS_MM = 175;
 const FRICTION_ARROW_LENGTH_MM = 190;
-const SLIP_ARROW_LENGTH_MM = 150;
+const GRAVITY_ARROW_LENGTH_MM = 135;
 const NORMAL_ARROW_LENGTH_MM = 155;
 const RESULTANT_ARROW_LENGTH_MM = 205;
 const FORCE_PAUSE_SECONDS = 0.90;
@@ -26,7 +26,7 @@ const ARROW_SHAFT_OPACITY = 0.30;
 interface ImpactCue {
   mesh: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   frictionArrow: THREE.ArrowHelper;
-  slipArrow: THREE.ArrowHelper;
+  gravityArrow: THREE.ArrowHelper;
   normalArrow: THREE.ArrowHelper;
   resultantArrow: THREE.ArrowHelper;
   rubbingLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
@@ -36,14 +36,13 @@ interface ImpactCue {
   bounceIndex: number;
   isFocus: boolean;
   contactSpeed: number;
-  slipDirection: string;
   frictionDirection: string;
   resultantDirection: string;
   before: number;
   after: number;
 }
 
-type ForceStage = 'pause' | 'friction' | 'slip' | 'normal' | 'resultant';
+type ForceStage = 'pause' | 'friction' | 'gravity' | 'normal' | 'resultant';
 
 export interface ImpactArrowDirections {
   slip: THREE.Vector3;
@@ -185,7 +184,7 @@ export function initRecordingEffects(deps: {
     cue.rubbingLine.geometry.dispose();
     cue.rubbingLine.material.dispose();
     disposeArrow(cue.frictionArrow);
-    disposeArrow(cue.slipArrow);
+    disposeArrow(cue.gravityArrow);
     disposeArrow(cue.normalArrow);
     disposeArrow(cue.resultantArrow);
     if (activeCue === cue) activeCue = null;
@@ -198,7 +197,7 @@ export function initRecordingEffects(deps: {
   const stageForAge = (age: number): ForceStage => {
     if (age < FORCE_PAUSE_SECONDS) return 'pause';
     if (age < FRICTION_FOCUS_END_SECONDS) return 'friction';
-    if (age < SLIP_FOCUS_END_SECONDS) return 'slip';
+    if (age < SLIP_FOCUS_END_SECONDS) return 'gravity';
     if (age < NORMAL_FOCUS_END_SECONDS) return 'normal';
     return 'resultant';
   };
@@ -217,20 +216,20 @@ export function initRecordingEffects(deps: {
       eventEl.innerHTML = `<strong>${title} · 橙色箭头：台面对球的摩擦</strong><br>` +
         line('force-on-ball', `只看橙箭头：切向摩擦方向 ${cue.frictionDirection}`, true) + '<br>' +
         `<span class="force-metrics">${metrics}</span>`;
-    } else if (stage === 'slip') {
-      eventEl.innerHTML = `<strong>${title} · 绿色箭头：球对台面的反作用</strong><br>` +
-        line('force-on-table', `只看绿箭头：接触点滑动方向 ${cue.slipDirection}`, true) + '<br>' +
+    } else if (stage === 'gravity') {
+      eventEl.innerHTML = `<strong>${title} · 灰色箭头：重力</strong><br>` +
+        line('force-gravity', '只看灰箭头：重力向下，作用在球的质心', true) + '<br>' +
         `<span class="force-metrics">${metrics}</span>`;
     } else if (stage === 'normal') {
       eventEl.innerHTML = `<strong>${title} · 黄色箭头：台面的法向冲量</strong><br>` +
         line('force-normal', '只看黄箭头：台面向上托球，方向 +y', true) + '<br>' +
         `<span class="force-metrics">${metrics}</span>`;
     } else {
-      eventEl.innerHTML = `<strong>${title} · 紫色箭头：合力方向</strong><br>` +
-        line('force-resultant', `只看紫箭头：橙色摩擦＋黄色法向 ${cue.resultantDirection}`, true) + '<br>' +
+      eventEl.innerHTML = `<strong>${title} · 紫色箭头：接触作用合方向</strong><br>` +
+        line('force-resultant', `只看紫箭头：摩擦＋台面托力 ${cue.resultantDirection}`, true) + '<br>' +
         `<span class="force-metrics">${metrics}</span>`;
     }
-    eventEl.classList.remove('force-stage-pause', 'force-stage-friction', 'force-stage-slip', 'force-stage-normal', 'force-stage-resultant');
+    eventEl.classList.remove('force-stage-pause', 'force-stage-friction', 'force-stage-gravity', 'force-stage-normal', 'force-stage-resultant');
     eventEl.classList.add(`force-stage-${stage}`);
   };
 
@@ -241,7 +240,7 @@ export function initRecordingEffects(deps: {
     eventTimer = 0;
     if (eventEl) {
       eventEl.classList.remove('visible', 'pulse');
-      eventEl.classList.remove('force-stage-pause', 'force-stage-friction', 'force-stage-slip', 'force-stage-normal', 'force-stage-resultant');
+      eventEl.classList.remove('force-stage-pause', 'force-stage-friction', 'force-stage-gravity', 'force-stage-normal', 'force-stage-resultant');
       eventEl.innerHTML = '';
     }
   };
@@ -282,9 +281,9 @@ export function initRecordingEffects(deps: {
     mesh.renderOrder = 4;
     deps.scene.add(mesh);
 
-    // The green vector is the ball's tangential action on the table. The
-    // orange vector is the equal-and-opposite friction impulse from the table
-    // on the ball. Both are derived from the resolver's measured contact slip.
+    // The orange vector is the friction impulse from the table on the ball.
+    // The equal-and-opposite action on the table is not shown: it is not a
+    // force acting on the ball and made the spoken explanation ambiguous.
     const frictionArrow = new THREE.ArrowHelper(
       friction,
       contact.clone().add(new THREE.Vector3(0, 6, 0)),
@@ -293,13 +292,13 @@ export function initRecordingEffects(deps: {
       34,
       18,
     );
-    const slipArrow = new THREE.ArrowHelper(
-      slip,
-      contact.clone().add(new THREE.Vector3(0, 13, 0)),
-      SLIP_ARROW_LENGTH_MM,
-      0x5ee6a8,
-      30,
-      16,
+    const gravityArrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, -1, 0),
+      contact.clone().add(new THREE.Vector3(0, 120, 0)),
+      GRAVITY_ARROW_LENGTH_MM,
+      0xb8c2d1,
+      32,
+      17,
     );
     const normalArrow = new THREE.ArrowHelper(
       new THREE.Vector3(0, 1, 0),
@@ -317,7 +316,7 @@ export function initRecordingEffects(deps: {
       40,
       22,
     );
-    for (const arrow of [frictionArrow, slipArrow, normalArrow, resultantArrow]) {
+    for (const arrow of [frictionArrow, gravityArrow, normalArrow, resultantArrow]) {
       arrow.renderOrder = 5;
       setArrowOpacity(arrow, 0, 0);
       deps.scene.add(arrow);
@@ -343,7 +342,7 @@ export function initRecordingEffects(deps: {
     const cue: ImpactCue = {
       mesh,
       frictionArrow,
-      slipArrow,
+      gravityArrow,
       normalArrow,
       resultantArrow,
       rubbingLine,
@@ -353,7 +352,6 @@ export function initRecordingEffects(deps: {
       bounceIndex,
       isFocus,
       contactSpeed: Math.hypot(event.contactVx, event.contactVz),
-      slipDirection: planarDirection(event.contactVx, event.contactVz),
       frictionDirection: planarDirection(-event.contactVx, -event.contactVz),
       resultantDirection: spatialDirection(resultantVector),
       before: Math.round(event.beforeTopSpinRpm),
@@ -393,7 +391,7 @@ export function initRecordingEffects(deps: {
       const arrowFocusFactor = cue.isFocus ? 1 : 0;
       cue.mesh.material.opacity = 0.9 * (1 - progress) * focusFactor;
       const frictionProgress = stageProgress(cue.age, FORCE_PAUSE_SECONDS, FRICTION_FOCUS_END_SECONDS);
-      const slipProgress = stageProgress(cue.age, FRICTION_FOCUS_END_SECONDS, SLIP_FOCUS_END_SECONDS);
+      const gravityProgress = stageProgress(cue.age, FRICTION_FOCUS_END_SECONDS, SLIP_FOCUS_END_SECONDS);
       const normalProgress = stageProgress(cue.age, SLIP_FOCUS_END_SECONDS, NORMAL_FOCUS_END_SECONDS);
       const resultantProgress = stageProgress(cue.age, NORMAL_FOCUS_END_SECONDS, CUE_LIFETIME_SECONDS);
       const updateArrow = (arrow: THREE.ArrowHelper, length: number, progress: number, factor: number): void => {
@@ -413,9 +411,9 @@ export function initRecordingEffects(deps: {
         stageFactor(cue.age, FORCE_PAUSE_SECONDS, FRICTION_FOCUS_END_SECONDS),
       );
       updateArrow(
-        cue.slipArrow,
-        SLIP_ARROW_LENGTH_MM,
-        slipProgress,
+        cue.gravityArrow,
+        GRAVITY_ARROW_LENGTH_MM,
+        gravityProgress,
         stageFactor(cue.age, FRICTION_FOCUS_END_SECONDS, SLIP_FOCUS_END_SECONDS),
       );
       updateArrow(

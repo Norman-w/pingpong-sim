@@ -169,7 +169,7 @@
   .recording-overlay .chapter { margin-top:3px; color:#9ceaff; font-size:11px; line-height:1.25; }
   .recording-overlay h1 { margin-top:4px; font-size:clamp(17px,2.1vw,27px); line-height:1.2; }
   .recording-overlay p { margin-top:5px; color:#d8e5fb; font-size:12px; line-height:1.35; }
-  .recording-metric-card { position:fixed; top:150px; right:24px; z-index:8; display:none; width:min(364px,calc(100vw - 48px)); overflow:hidden; border:1px solid rgba(129,213,255,.34); border-radius:12px; background:linear-gradient(145deg,rgba(10,19,39,.96),rgba(9,13,28,.91)); box-shadow:0 14px 42px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.08); backdrop-filter:blur(12px); color:#e8f4ff; font-size:11px; line-height:1.28; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.65); }
+  .recording-metric-card { position:fixed; top:150px; right:24px; z-index:8; display:none; width:min(420px,calc(100vw - 48px)); overflow:hidden; border:1px solid rgba(129,213,255,.34); border-radius:12px; background:linear-gradient(145deg,rgba(10,19,39,.96),rgba(9,13,28,.91)); box-shadow:0 14px 42px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.08); backdrop-filter:blur(12px); color:#e8f4ff; font-size:11px; line-height:1.28; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.65); }
   .recording-metric-card::before { content:''; position:absolute; inset:0 0 auto; height:2px; background:linear-gradient(90deg,#54d6ff 0%,#54d6ff 42%,#a26bff 68%,#ff5d73 100%); opacity:.9; }
   .recording-metric-card::after { content:''; position:absolute; inset:0; pointer-events:none; opacity:.06; background-image:linear-gradient(rgba(125,190,255,.65) 1px,transparent 1px),linear-gradient(90deg,rgba(125,190,255,.65) 1px,transparent 1px); background-size:18px 18px; mask-image:linear-gradient(to bottom,black,transparent 78%); }
   body.recording-mode .recording-metric-card { top:150px; right:24px; display:block; }
@@ -200,6 +200,7 @@
   .recording-data-rpm { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:7px 11px 0; padding:7px 8px 6px; border-top:1px solid rgba(153,207,255,.16); color:#8fa9c3; font-size:10px; }
   .recording-data-rpm strong { display:flex; gap:9px; font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap; }
   .recording-data-rpm i { font-style:normal; }
+  .recording-data-legend { padding:0 12px 7px; color:#a9bdd3; font-size:9px; letter-spacing:.01em; }
   .recording-data-foot { display:flex; align-items:center; gap:5px; padding:6px 12px 9px; color:#9fb6cf; font-size:9px; }
   .recording-data-foot-dot { width:4px; height:4px; flex:none; border-radius:50%; background:#a26bff; box-shadow:0 0 7px #a26bff; }
   .recording-event { position:fixed; left:24px; bottom:28px; z-index:8; display:none; max-width:min(560px,calc(100vw - 48px)); padding:10px 14px; border-left:4px solid #ffd166; border-radius:7px; background:rgba(12,16,33,.91); color:#fff3c2; font-size:15px; line-height:1.38; pointer-events:none; opacity:0; transform:translateY(6px); text-shadow:0 1px 2px rgba(0,0,0,.65); }
@@ -208,14 +209,14 @@
   .recording-event .force-line.active { font-weight:800; box-shadow:inset 3px 0 0 currentColor; background:rgba(255,255,255,.13); }
   .recording-event .force-line.muted { opacity:.46; }
   .recording-event .force-on-ball { color:#ffbd5c; }
-  .recording-event .force-on-table { color:#5ee6a8; }
+  .recording-event .force-gravity { color:#c8d2df; }
   .recording-event .force-normal { color:#ffe27a; }
   .recording-event .force-resultant { color:#ff7bf3; }
   .recording-event .force-pause { color:#ffffff; font-weight:700; }
   .recording-event .force-metrics { color:#b9c7dc; font-variant-numeric:tabular-nums; }
   .recording-event.force-stage-pause { border-left-color:#ffffff; }
   .recording-event.force-stage-friction { border-left-color:#ffae46; }
-  .recording-event.force-stage-slip { border-left-color:#5ee6a8; }
+  .recording-event.force-stage-gravity { border-left-color:#c8d2df; }
   .recording-event.force-stage-normal { border-left-color:#ffe27a; }
   .recording-event.force-stage-resultant { border-left-color:#ff7bf3; }
   body.recording-mode .recording-event.visible { display:block; opacity:1; transform:translateY(0); }

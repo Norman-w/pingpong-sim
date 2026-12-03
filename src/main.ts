@@ -415,8 +415,11 @@ function advanceRecordingBetweenBouncePhase(deltaSeconds: number): void {
 function setRecordingBallOpacity(ball: RapierBall, opacity: number): void {
   const material = Array.isArray(ball.mesh.material) ? ball.mesh.material[0] : ball.mesh.material;
   if (!(material instanceof THREE.MeshBasicMaterial)) return;
-  material.opacity = Math.max(0, Math.min(1, opacity));
-  material.needsUpdate = true;
+  const nextOpacity = Math.max(0, Math.min(1, opacity));
+  // Opacity is a uniform on MeshBasicMaterial. Marking the material dirty on
+  // every capture frame forces a shader/material re-check and can hitch an
+  // otherwise deterministic 60 fps take.
+  if (Math.abs(material.opacity - nextOpacity) > 1e-4) material.opacity = nextOpacity;
 }
 
 function updateRecordingFocusVisuals(): void {
@@ -446,16 +449,20 @@ function retireCompletedRecordingBalls(deltaSeconds: number): void {
   for (const ball of [...getBalls()]) {
     if (ball.recordingMaxImpacts === undefined) continue;
     if (ball.tableImpacts >= ball.recordingMaxImpacts && ball.recordingStopAt === undefined) {
-      ball.recordingStopAt = ball.t + recordingPostSecondBounceSeconds;
+      // `ball.t` is the slowed physical clock. Using it here allowed the
+      // next bounce to arrive before the visual retirement deadline. The
+      // retirement/fade window is a presentation window, so use the capture
+      // clock and keep the outgoing arc visible for the promised duration.
+      ball.recordingStopAt = recordingCycleElapsed + recordingPostSecondBounceSeconds;
       ball.recordingFadeStartAt = Math.max(
-        ball.t,
+        recordingCycleElapsed,
         ball.recordingStopAt - recordingPostSecondBounceFadeLeadSeconds,
       );
       ball.recordingFadeProgress = 0;
     }
     if (
       ball.recordingFadeStartAt !== undefined &&
-      ball.t >= ball.recordingFadeStartAt &&
+      recordingCycleElapsed >= ball.recordingFadeStartAt &&
       ball.recordingFadeProgress !== undefined
     ) {
       ball.recordingFadeProgress = Math.min(
@@ -464,7 +471,7 @@ function retireCompletedRecordingBalls(deltaSeconds: number): void {
       );
       setRecordingBallOpacity(ball, 1 - ball.recordingFadeProgress);
     }
-    if (ball.recordingStopAt !== undefined && ball.t >= ball.recordingStopAt) retire.push(ball);
+    if (ball.recordingStopAt !== undefined && recordingCycleElapsed >= ball.recordingStopAt) retire.push(ball);
   }
   for (const ball of retire) {
     scene.remove(ball.mesh);
@@ -484,7 +491,8 @@ function updateRecordingImpactCues(): void {
   for (const ball of getBalls()) {
     const previous = recordingImpactCounts.get(ball) ?? 0;
     if (ball.tableImpacts > previous && ball.lastTableImpact) {
-      for (let impact = previous + 1; impact <= ball.tableImpacts; impact += 1) {
+      const maxImpact = ball.recordingMaxImpacts ?? Number.POSITIVE_INFINITY;
+      for (let impact = previous + 1; impact <= Math.min(ball.tableImpacts, maxImpact); impact += 1) {
         const event = ball.tableImpactHistory[impact - 1];
         if (!event) continue;
         pending.push({ ball, impact, event });
@@ -505,10 +513,10 @@ function updateRecordingImpactCues(): void {
       : ball.recordingColor === 0xff5d73
         ? '红球'
         : '球';
-    // The force close-up is reserved for the decisive second contact. The
-    // overview still advances the same timing state, but it carries no force
-    // card, arrow, or rubbing line at all.
-    if (recordingEffects && (recordingCameraShot !== 'force' || item.impact === 2)) {
+    // The force take explains both table contacts. The focus cue manager keeps
+    // one contact window active at a time, so the first and second jump never
+    // produce overlapping arrow sets.
+    if (recordingEffects) {
       recordingEffects.addImpactCue(
         ball.lastTableImpact.x * 1000,
         ball.lastTableImpact.z * 1000,

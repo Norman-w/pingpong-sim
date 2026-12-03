@@ -193,6 +193,12 @@ function resolveTableImpact(ball: RapierBall): void {
 
   if (!aboveTable || v.y >= 0) return;
 
+  // Recording takes deliberately contain two contacts. Once that boundary
+  // is reached, do not create another table-impact event while the visual
+  // fade window is finishing. Normal interactive balls leave this undefined
+  // and keep the full physical collision path.
+  if (ball.recordingMaxImpacts !== undefined && ball.tableImpacts >= ball.recordingMaxImpacts) return;
+
   // Predict crossing within this fixed step. The tabletop is a sensor, so this
   // explicit response is the single source of normal and tangential impulses.
   const nextY = p.y + v.y * FIXED_DT - 0.5 * GRAVITY * FIXED_DT ** 2;
