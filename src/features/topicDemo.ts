@@ -196,7 +196,7 @@ function renderSpinReversal(mode: SpinReversalMode): void {
   // guide. They are the same sampled trajectories used by the simulation;
   // the live coloured balls remain the focus, while the lines make the
   // first landing and the post-bounce arc impossible to lose at a cut.
-  const trajectoryLines = buildSpinTrajectoryLines(run);
+  const trajectoryLines = buildSpinTrajectoryLines(run, recording);
   if (recordingSingleBall) {
     // The opening section follows one physical ball. Do not leave the later
     // comparison trail on screen, otherwise a single-ball explanation still
@@ -497,10 +497,10 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
   const run = currentSpinRun;
   if (!run) return;
   const launches: Array<{ result: SpinReversalResult; profile: TableImpactProfile; zOffsetMm: number; color: number }> = recordingSingleBall
-    ? [{ result: run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0xffdf32 }]
+    ? [{ result: recordingSpinDemo ? run.recordingStandard : run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0xffdf32 }]
     : [
-      { result: run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0x54d6ff },
-      { result: run.comparison, profile: run.comparisonProfile, zOffsetMm: 180, color: 0xff5d73 },
+      { result: recordingSpinDemo ? run.recordingStandard : run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0x54d6ff },
+      { result: recordingSpinDemo ? run.recordingComparison : run.comparison, profile: run.comparisonProfile, zOffsetMm: 180, color: 0xff5d73 },
     ];
   let trackedBall: RapierBall | undefined;
   for (const [index, launch] of launches.entries()) {

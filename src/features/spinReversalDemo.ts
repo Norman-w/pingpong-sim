@@ -24,6 +24,9 @@ export interface SpinReversalRun {
   comparisonSolution: LaunchSolution;
   standard: SpinReversalResult;
   comparison: SpinReversalResult;
+  /** Recording-only tracks continue through one natural post-second bounce. */
+  recordingStandard: SpinReversalResult;
+  recordingComparison: SpinReversalResult;
   comparisonProfile: TableImpactProfile;
 }
 //#endregion
@@ -95,6 +98,8 @@ export function createSpinReversalRun(mode: SpinReversalMode): SpinReversalRun {
   const standardSolution = spinSolution(-3200);
   const comparisonSolution = spinSolution(comparisonTopSpinRpm(mode));
   const comparisonProfile = comparisonProfileForMode(mode);
+  const standardOrigin = spinOrigin(standardSolution, -180);
+  const comparisonOrigin = spinOrigin(comparisonSolution, 180);
   return {
     // Kept as the baseline alias for existing consumers. New callers should
     // use the two explicit solutions below because critical/reversal are
@@ -103,14 +108,30 @@ export function createSpinReversalRun(mode: SpinReversalMode): SpinReversalRun {
     standardSolution,
     comparisonSolution,
     standard: simulateSpinReversal({
-      origin: spinOrigin(standardSolution, -180),
+      origin: standardOrigin,
       angularVelocity: standardSolution.angularVelocity,
       tableProfile: TABLE_IMPACT_PROFILES.standard,
     }),
     comparison: simulateSpinReversal({
-      origin: spinOrigin(comparisonSolution, 180),
+      origin: comparisonOrigin,
       angularVelocity: comparisonSolution.angularVelocity,
       tableProfile: comparisonProfile,
+    }),
+    recordingStandard: simulateSpinReversal({
+      origin: standardOrigin,
+      angularVelocity: standardSolution.angularVelocity,
+      tableProfile: TABLE_IMPACT_PROFILES.standard,
+      maxSeconds: 2.0,
+      maxImpacts: 3,
+      postImpactSeconds: 0.2,
+    }),
+    recordingComparison: simulateSpinReversal({
+      origin: comparisonOrigin,
+      angularVelocity: comparisonSolution.angularVelocity,
+      tableProfile: comparisonProfile,
+      maxSeconds: 2.0,
+      maxImpacts: 3,
+      postImpactSeconds: 0.2,
     }),
     comparisonProfile,
   };
@@ -181,10 +202,10 @@ export function spinOverlayStatus(run: SpinReversalRun): string {
   return `蓝球：标准条件·下旋减弱；红球：${comparisonOutcome}。`;
 }
 
-export function buildSpinTrajectoryLines(run: SpinReversalRun): THREE.Line[] {
+export function buildSpinTrajectoryLines(run: SpinReversalRun, recording = false): THREE.Line[] {
   const lines: Array<[SpinReversalResult, number]> = [
-    [run.standard, 0x54d6ff],
-    [run.comparison, 0xff5d73],
+    [recording ? run.recordingStandard : run.standard, 0x54d6ff],
+    [recording ? run.recordingComparison : run.comparison, 0xff5d73],
   ];
   return lines.map(([result, color]) => {
     const points = result.points.map(point => new THREE.Vector3(

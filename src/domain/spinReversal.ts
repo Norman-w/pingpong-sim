@@ -39,6 +39,8 @@ export interface SpinReversalConfig {
   tableProfile: TableImpactProfile;
   maxSeconds?: number;
   maxImpacts?: number;
+  /** Optional tail length after the final modeled contact. */
+  postImpactSeconds?: number;
 }
 
 export interface SpinReversalImpact extends TableImpactEvent {
@@ -194,6 +196,7 @@ export function simulateSpinReversal(config: SpinReversalConfig): SpinReversalRe
   const angularVelocity = { ...config.angularVelocity };
   const maxSeconds = config.maxSeconds ?? 1.6;
   const maxImpacts = config.maxImpacts ?? 2;
+  const postImpactSeconds = config.postImpactSeconds ?? POST_LAST_IMPACT_SECONDS;
   const initialTopSpinRpm = topSpinRpmFromAngularZ(angularVelocity.z);
   let rotation: SpinQuaternion = { x: 0, y: 0, z: 0, w: 1 };
   const points: SpinTrajectoryPoint[] = [toPoint(state, 0, angularVelocity, rotation)];
@@ -221,7 +224,9 @@ export function simulateSpinReversal(config: SpinReversalConfig): SpinReversalRe
     }, SIMULATION_DT);
     time += SIMULATION_DT;
 
+    let resolvedTableImpact = false;
     if (impacts.length < maxImpacts && isTableImpact(state, previousY)) {
+      resolvedTableImpact = true;
       const resolved = resolveTableImpactKinematics({
         linearVelocity: { x: state.vx, y: state.vy, z: state.vz },
         angularVelocity,
@@ -240,11 +245,18 @@ export function simulateSpinReversal(config: SpinReversalConfig): SpinReversalRe
         xMm: state.x * 1000,
         zMm: state.z * 1000,
       });
-      if (impacts.length >= maxImpacts) stopAfter = time + POST_LAST_IMPACT_SECONDS;
+      if (impacts.length >= maxImpacts) stopAfter = time + postImpactSeconds;
     }
 
+    // Never let an intentionally truncated recording source tunnel through a
+    // later table crossing. A full recording replay models an extra bounce;
+    // the guard remains for analysis sources that deliberately stop after two.
+    const reachedUnmodeledTableImpact = !resolvedTableImpact && impacts.length >= maxImpacts && isTableImpact(state, previousY);
+    if (reachedUnmodeledTableImpact) {
+      state.y = TABLE_CONTACT_Y;
+    }
     points.push(toPoint(state, time * 1000, angularVelocity, rotation));
-    if (time >= stopAfter || state.y <= 0 || state.x > 3.35 || Math.abs(state.z) > 2.2) break;
+    if (reachedUnmodeledTableImpact || time >= stopAfter || state.y <= 0 || state.x > 3.35 || Math.abs(state.z) > 2.2) break;
   }
 
   const initialSense = classifySpin(initialTopSpinRpm);

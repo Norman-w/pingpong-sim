@@ -330,7 +330,9 @@ function recordingReplayResultForClock(): SpinReversalResult | null {
 }
 
 function recordingReplayImpactTimesSeconds(result: SpinReversalResult | null): number[] {
-  return result?.impacts.map(impact => impact.timeMs / 1000) ?? [];
+  // The third bounce keeps the extended source physically honest, but the
+  // first-part edit only stages the first two contact explanations.
+  return result?.impacts.slice(0, 2).map(impact => impact.timeMs / 1000) ?? [];
 }
 
 function recordingReplayRateAt(physicalTimeSeconds: number): number {

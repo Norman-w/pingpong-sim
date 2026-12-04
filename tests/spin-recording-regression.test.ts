@@ -2,6 +2,7 @@ import { impactArrowDirections } from '../src/features/recordingEffects';
 import type { TableImpactEvent } from '../src/domain/tableImpact';
 import { createSpinReversalRun } from '../src/features/spinReversalDemo';
 import { sampleSpinTrajectory } from '../src/domain/spinReversal';
+import { TABLE_CONTACT_Y } from '../src/domain/tableImpact';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -70,4 +71,12 @@ export async function runSpinRecordingRegressionSuite(): Promise<void> {
   assert(slowStepAngle < largerStepAngle,
     '慢放只能按更小的物理时间间隔取样，不能让球按墙钟时间额外加速旋转');
   console.log('✓ 录屏回放使用唯一物理轨迹，慢放不会加速旋转');
+
+  const extended = createSpinReversalRun('standard').recordingStandard;
+  assert(extended.impacts.length >= 3, '录屏延长段必须继续完成第三次真实落台');
+  assert(extended.points.every(point => {
+    const onTable = point.xMm >= 20 && point.xMm <= 2720 && point.zMm >= -1505 && point.zMm <= -20;
+    return !onTable || point.yMm >= TABLE_CONTACT_Y * 1000 - 1e-6;
+  }), '延长弧线不得穿过台面');
+  console.log('✓ 录屏延长弧线在第三跳处继续遵守台面碰撞');
 }
