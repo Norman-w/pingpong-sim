@@ -1,0 +1,79 @@
+.recording-speedometer {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 9;
+  display: none;
+  width: 430px;
+  min-height: 196px;
+  padding: 10px 11px 9px;
+  overflow: hidden;
+  border: 1px solid rgba(132, 222, 255, .42);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(8, 18, 36, .95), rgba(8, 12, 27, .88));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .08);
+  backdrop-filter: blur(10px);
+  color: #e8f4ff;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .65);
+}
+
+body.recording-mode .recording-speedometer { display: block; }
+body.recording-mode[data-recording-shot="force"] .recording-speedometer { top: 24px; right: 24px; width: 400px; }
+
+.recording-speedometer::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #54d6ff, #a26bff, #ff5d73);
+  opacity: .95;
+}
+
+.recording-speedometer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #f4f8ff; font-size: 12px; font-weight: 800; }
+.recording-speedometer-head span:first-child { letter-spacing: .08em; }
+.recording-speedometer-live { padding: 3px 6px; border: 1px solid rgba(132, 222, 255, .38); border-radius: 999px; color: #9ceaff; font: 9px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; }
+.recording-speedometer-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 7px; }
+.recording-speed-cell { min-width: 0; padding: 6px 4px 5px; border: 1px solid rgba(180, 211, 255, .14); border-radius: 8px; background: rgba(255, 255, 255, .045); text-align: center; }
+.recording-speed-cell.direct { border-color: rgba(255, 209, 102, .3); }
+.recording-speed-cell.flight { border-color: rgba(84, 214, 255, .3); }
+.recording-speed-cell.spin { border-color: rgba(255, 93, 115, .32); }
+.recording-speed-cell-label { min-height: 22px; color: #dcecff; font-size: 10px; font-weight: 800; line-height: 1.1; }
+.recording-speed-cell-label small { display: block; margin-top: 2px; color: #8198b0; font-size: 8px; font-weight: 500; }
+.recording-speed-gauge { position: relative; height: 61px; margin-top: 1px; }
+.recording-speed-gauge svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.recording-speedometer-track, .recording-speedometer-fill { fill: none; stroke-width: 10; stroke-linecap: round; }
+.recording-speedometer-track { stroke: rgba(148, 196, 232, .16); }
+.recording-speedometer-fill { stroke: #54d6ff; stroke-dasharray: 100; stroke-dashoffset: 100; filter: drop-shadow(0 0 4px rgba(84, 214, 255, .6)); transition: stroke-dashoffset .08s linear; }
+.recording-speed-cell.direct .recording-speedometer-fill { stroke: #ffd166; filter: drop-shadow(0 0 4px rgba(255, 209, 102, .6)); }
+.recording-speedometer-needle { stroke: #fff4bf; stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 0 3px rgba(255, 209, 102, .75)); }
+.recording-speedometer-hub { fill: #ffd166; stroke: #fff7d6; stroke-width: 1.5; filter: drop-shadow(0 0 4px rgba(255, 209, 102, .75)); }
+.recording-speedometer-scale { fill: #8fa9c3; font: 8px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.recording-speed-reading { display: flex; align-items: baseline; justify-content: center; gap: 3px; margin-top: 0; font-variant-numeric: tabular-nums; }
+.recording-speed-reading strong { color: #fff; font: 800 18px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -.04em; }
+.recording-speed-reading span { color: #9ceaff; font: 700 9px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.recording-speed-cell.direct .recording-speed-reading span { color: #ffe4a0; }
+.recording-speed-sub { min-height: 11px; margin-top: 3px; color: #a9bdd3; font: 8px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.recording-speedometer-note { margin-top: 6px; color: #718ba5; font-size: 8px; line-height: 1.2; text-align: center; }
+.recording-spin-gauge { position: relative; height: 61px; margin-top: 1px; }
+.recording-spin-orbit { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; border: 2px dashed rgba(255, 93, 115, .85); border-left-color: rgba(255, 209, 102, .95); border-radius: 50%; filter: drop-shadow(0 0 4px rgba(255, 93, 115, .45)); animation: recording-spin-orbit 1.5s linear infinite; }
+.recording-spin-orbit::before { content: '↻'; position: absolute; left: -7px; top: -9px; color: #ffd166; font: 17px/1 ui-monospace, SFMono-Regular, Menlo, monospace; text-shadow: 0 0 8px rgba(255, 209, 102, .85); }
+.recording-spin-orbit::after { content: ''; position: absolute; inset: 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 50%; }
+.recording-spin-orbit.reverse { animation-direction: reverse; border-color: rgba(84, 214, 255, .85); border-left-color: rgba(255, 209, 102, .95); }
+.recording-spin-orbit.reverse::before { content: '↺'; color: #9ceaff; }
+.recording-spin-orbit.neutral { animation-play-state: paused; }
+.recording-spin-rpm { position: absolute; inset: 0; display: grid; place-content: center; align-content: center; gap: 1px; }
+.recording-spin-rpm strong { display: inline-block; color: #fff; font: 800 17px/1 ui-monospace, SFMono-Regular, Menlo, monospace; transition: transform .16s ease, color .16s ease, text-shadow .16s ease; }
+.recording-spin-rpm span { color: #ffb8c3; font: 700 8px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+.recording-rpm-transition { min-height: 22px; margin-top: 3px; color: #ffe7a6; font: 700 7px/1.15 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-line; }
+.recording-rpm-transition.impact { color: #fff5b8; text-shadow: 0 0 8px rgba(255, 209, 102, .72); }
+.recording-speed-cell.spin .recording-speed-sub { color: #ffb8c3; }
+.recording-speed-cell.spin { position: relative; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; transform-origin: center center; }
+.recording-speed-cell.spin.impact-flash { z-index: 4; transform: scale(1.14); border-color: #fff1b0; box-shadow: 0 0 0 2px rgba(255, 209, 102, .45), 0 0 24px rgba(255, 93, 115, .68), inset 0 0 18px rgba(255, 209, 102, .18); animation: recording-rpm-impact .24s ease-in-out infinite alternate; }
+.recording-speed-cell.spin.impact-flash .recording-spin-rpm strong { color: #fff8cf; transform: scale(1.28); text-shadow: 0 0 12px rgba(255, 209, 102, .95); }
+.recording-speed-cell.spin.impact-flash .recording-spin-orbit { filter: drop-shadow(0 0 9px rgba(255, 209, 102, .9)); }
+@keyframes recording-rpm-impact { from { box-shadow: 0 0 0 1px rgba(255, 209, 102, .28), 0 0 14px rgba(255, 93, 115, .44), inset 0 0 10px rgba(255, 209, 102, .12); } to { box-shadow: 0 0 0 3px rgba(255, 241, 176, .7), 0 0 30px rgba(255, 93, 115, .82), inset 0 0 22px rgba(255, 209, 102, .28); } }
+@media (max-width: 700px) { .recording-speedometer { top: 8px; right: 8px; width: calc(100vw - 16px); transform: scale(.86); transform-origin: top right; } }

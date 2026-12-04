@@ -21,6 +21,7 @@ import {
 } from './features/recordingCamera';
 import { initRecordingEffects, type RecordingEffectsApi } from './features/recordingEffects';
 import { recordingEditorialEndMs } from './features/spinReversalDemo';
+import { initRecordingSpeedometer } from './ui/recordingSpeedometer';
 
 //#endregion
 
@@ -168,12 +169,13 @@ topicDemoApi = initTopicDemo({
 const recordingMode = new URLSearchParams(window.location.search).get('recording');
 const requestedSpinMode = new URLSearchParams(window.location.search).get('mode');
 const requestedRecordingFps = Number(new URLSearchParams(window.location.search).get('recordingFps'));
+const requestedRecordingDuration = Number(new URLSearchParams(window.location.search).get('recordingDuration'));
 const requestedRecordingShot = new URLSearchParams(window.location.search).get('recordingShot');
 const recordingCaptionsEnabled = new URLSearchParams(window.location.search).get('recordingCaptions') !== '0';
 // The normal-speed voice track is the timing master for the opening take.
 // These are the starts from the generated SRT; the canvas captions follow
 // them instead of shortening or time-stretching the audio to fit the picture.
-const recordingVoiceoverCueTimesSeconds = [4.56, 8.56, 14.68, 21.88] as const;
+const recordingVoiceoverCueTimesSeconds = [1.68, 6.60, 10.16, 16.52, 24.16] as const;
 // The external capture target is 60 fps by default. A capped elapsed step
 // keeps one long browser hitch from teleporting the ball across a whole
 // capture interval; the browser can hold the previous canvas frame instead.
@@ -184,31 +186,16 @@ const recordingCameraShot: RecordingCameraShot = requestedRecordingShot === 'con
   ? requestedRecordingShot
   : 'overview';
 if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = recordingCameraShot;
-// Presentation rates only choose how quickly the already-integrated physical
-// recording is sampled. They never change the collision solver's dt or alter
-// the saved angular velocity/orientation.
-const recordingContactSlowScale = 0.009;
-// Keep the whole physical arc readable before and after each deterministic
-// contact window. These are presentation rates only; the stored trajectory
-// and angular velocities remain unchanged.
-const recordingApproachScale = 0.084;
-// This is an editorial overlay duration only. The sampled physical clock
-// continues independently, so a force card can never make the ball spin at a
-// wall-clock rate.
+// The narration duration is the editorial clock. The physical trajectory is
+// sampled at one constant rate for the whole take; only the measured contact
+// instants insert a short hold. No section-specific speed multipliers are
+// allowed, because they make slow motion visibly accelerate or decelerate.
+const recordingTargetDurationSeconds = Number.isFinite(requestedRecordingDuration) && requestedRecordingDuration > 1
+  ? requestedRecordingDuration
+  : 29.389;
 const recordingImpactPauseSeconds = recordingCameraShot === 'force'
   ? 7.80
-  : recordingCameraShot === 'contact'
-    // Keep a short, readable contact marker, then let the first bounce happen
-    // under the result caption. A multi-second freeze made the key question
-    // unanswerable: the ball was visible, but it never appeared to rebound.
-    ? 0.65
-    : 1.20;
-// Between contacts, sample the same physical arc more slowly for readability.
-const recordingBetweenBounceScale = 0.056;
-// The voiceover spends a longer, normal-speed explanation on the post-second-
-// bounce rotation. Keep sampling the same physical arc during that sentence;
-// do not speed up the voice or invent a second physics track.
-const recordingPostSecondScale = 0.020;
+  : 0.72;
 // Hold the first measured landing long enough to prove the first bounce, then
 // hand the camera to the recorded opponent-side landing.
 const recordingFirstBounceFocusHoldSeconds = 1.80;
@@ -217,6 +204,10 @@ const recordingFirstBounceFocusHoldSeconds = 1.80;
 // limit for every shot in the simulator.
 const recordingSpeedometerMaxMps = 10;
 const recordingSpinometerMaxRpm = 6000;
+const recordingSpeedometer = initRecordingSpeedometer(document.body, {
+  maxSpeedMps: recordingSpeedometerMaxMps,
+  maxRpm: recordingSpinometerMaxRpm,
+});
 type RecordingContactSlowPhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'
@@ -270,7 +261,7 @@ const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
 // Give the opening frame a real preparation beat.  The source take must show
 // the ball at its launch point before the flight begins; otherwise the first
 // visible frame reads like a crop from the middle of a rally.
-const recordingPreLaunchHoldSeconds = 1.40;
+const recordingPreLaunchHoldSeconds = 0.60;
 let recordingCycleElapsed = 0;
 let recordingLaunchPending = false;
 let recordingPreLaunchRemaining = 0;
@@ -280,6 +271,7 @@ let recordingPreLaunchRemaining = 0;
 // of the motion.
 const recordingReplayContactWindowSeconds = 0.055;
 let recordingReplayPhysicalTimeSeconds = 0;
+let recordingReplayUniformScale = 0;
 const recordingImpactCounts = new WeakMap<RapierBall, number>();
 let recordingContactSlowPhase: RecordingContactSlowPhase = 'idle';
 let recordingContactSlowPhaseElapsed = 0;
@@ -292,7 +284,7 @@ let recordingPendingCameraFocusPoint: THREE.Vector3 | null = null;
 let recordingFocusImpact = 0;
 
 const recordingPhaseLabels: Record<RecordingCameraPhase, string> = {
-  establish: recordingSingleBall ? '开场 · 先看一个球的起始状态' : '开场 · 先看两球的起始状态',
+  establish: recordingSingleBall ? '开场 · 球拍摩擦球的中下部' : '开场 · 先看两球的起始状态',
   approach: '推进 · 跟到球网和落点区域',
   contact: '接触 · 看清落台和旋转变化',
   hold: '停留 · 给数据和结论留出时间',
@@ -304,6 +296,7 @@ async function startRecordingSpinCycle(): Promise<void> {
   recordingCycleElapsed = 0;
   recordingPreLaunchRemaining = 0;
   recordingReplayPhysicalTimeSeconds = 0;
+  recordingReplayUniformScale = 0;
   recordingContactSlowPhase = 'idle';
   recordingContactSlowPhaseElapsed = 0;
   recordingImpactPauseRemaining = 0;
@@ -346,37 +339,17 @@ function recordingReplayImpactTimesSeconds(result: SpinReversalResult | null): n
 
 function recordingReplayRateAt(physicalTimeSeconds: number): number {
   const result = recordingReplayResultForClock();
-  const impacts = recordingReplayImpactTimesSeconds(result);
-  if (impacts.length === 0) return recordingApproachScale;
-
-  let baseScale = physicalTimeSeconds < impacts[0]
-    ? recordingApproachScale
-    : recordingBetweenBounceScale;
-  for (let index = 0; index < impacts.length; index += 1) {
-    const impact = impacts[index];
-    const start = Math.max(0, impact - recordingReplayContactWindowSeconds);
-    const end = impact + recordingReplayContactWindowSeconds;
-    if (physicalTimeSeconds < start) break;
-    if (physicalTimeSeconds <= end) {
-      const progress = smoothstep01((physicalTimeSeconds - start) / Math.max(1e-6, end - start));
-      if (progress < 0.5) {
-        return THREE.MathUtils.lerp(
-          baseScale,
-          recordingContactSlowScale,
-          smoothstep01(progress * 2),
-        );
-      }
-      return THREE.MathUtils.lerp(
-        recordingContactSlowScale,
-        recordingBetweenBounceScale,
-        smoothstep01((progress - 0.5) * 2),
-      );
-    }
-    baseScale = index === impacts.length - 1
-      ? recordingPostSecondScale
-      : recordingBetweenBounceScale;
+  if (!result) return 0.04;
+  if (recordingReplayUniformScale <= 0) {
+    const physicalDurationSeconds = recordingEditorialEndMs(result) / 1000;
+    const contactHoldSeconds = recordingReplayImpactTimesSeconds(result).length * recordingImpactPauseSeconds;
+    const movingDurationSeconds = Math.max(
+      0.1,
+      recordingTargetDurationSeconds - recordingPreLaunchHoldSeconds - contactHoldSeconds,
+    );
+    recordingReplayUniformScale = Math.max(0.001, physicalDurationSeconds / movingDurationSeconds);
   }
-  return baseScale;
+  return recordingReplayUniformScale;
 }
 
 function updateRecordingReplayPhaseLabels(): void {
@@ -441,7 +414,7 @@ function updateRecordingReplay(elapsedSeconds: number): void {
   // the recorded state. Angular velocity and orientation therefore slow by
   // exactly the same factor as position; they are never manually integrated
   // against wall-clock time.
-  if (recordingPreLaunchRemaining <= 0) {
+  if (recordingPreLaunchRemaining <= 0 && recordingImpactPauseRemaining <= 0) {
     const result = recordingReplayResultForClock();
     const endTime = result ? recordingEditorialEndMs(result) : 0;
     const rate = recordingReplayRateAt(recordingReplayPhysicalTimeSeconds);
@@ -558,6 +531,12 @@ function updateRecordingImpactCues(): void {
         recordingPendingCameraFocusPoint = nextFocusPoint.clone();
       }
       recordingFocusImpact = Math.max(recordingFocusImpact, item.impact);
+      // Snap the presentation clock back to the exact recorded contact. The
+      // next frames hold this physical sample while the RPM gauge highlights
+      // it; the trajectory is never allowed to drift past the impact during
+      // the editorial pause.
+      const recordedImpact = ball.recordingReplayResult?.impacts[item.impact - 1];
+      if (recordedImpact) recordingReplayPhysicalTimeSeconds = recordedImpact.timeMs / 1000;
       recordingImpactPauseRemaining = Math.max(recordingImpactPauseRemaining, recordingImpactPauseSeconds);
     }
   }
@@ -648,19 +627,8 @@ function updateRecordingCameraFocus(): void {
 
 function updateRecordingSpeedometer(): void {
   if (recordingMode !== 'spin-reversal') return;
-  const directValue = document.getElementById('spin-recording-direct-speed-value');
-  const directSub = document.getElementById('spin-recording-direct-speed-sub');
-  const directFill = document.getElementById('spin-recording-direct-speed-fill');
-  const directNeedle = document.getElementById('spin-recording-direct-speed-needle');
-  const flightValue = document.getElementById('spin-recording-flight-speed-value');
-  const flightSub = document.getElementById('spin-recording-flight-speed-sub');
-  const flightFill = document.getElementById('spin-recording-flight-speed-fill');
-  const flightNeedle = document.getElementById('spin-recording-flight-speed-needle');
-  const rpmValue = document.getElementById('spin-recording-rpm-value');
-  const rpmSense = document.getElementById('spin-recording-rpm-sense');
-  const spinOrbit = document.getElementById('spin-recording-spin-orbit');
-  if (!directValue || !directSub || !directFill || !directNeedle || !flightValue || !flightSub ||
-    !flightFill || !flightNeedle || !rpmValue || !rpmSense || !spinOrbit) return;
+  const frictionSticker = document.getElementById('spin-recording-friction-sticker');
+  if (!frictionSticker) return;
 
   const ball = recordingReplayBallForClock();
   const result = ball?.recordingReplayResult ?? null;
@@ -670,11 +638,6 @@ function updateRecordingSpeedometer(): void {
   const speedMps = recordingPreLaunchRemaining > 0 || !sample
     ? 0
     : Math.hypot(sample.linearVelocity.x, sample.linearVelocity.y, sample.linearVelocity.z);
-  const flightProgress = Math.max(0, Math.min(1, speedMps / recordingSpeedometerMaxMps));
-  flightFill.style.strokeDashoffset = String((1 - flightProgress) * 100);
-  flightNeedle.setAttribute('transform', `rotate(${flightProgress * 180 - 90} 80 82)`);
-  flightValue.textContent = speedMps.toFixed(1);
-  flightSub.textContent = `${(speedMps * 3.6).toFixed(1)} km/h · 瞬时`;
 
   let directDistanceM = 0;
   let directSpeedMps = 0;
@@ -703,24 +666,43 @@ function updateRecordingSpeedometer(): void {
     directSpeedMps = targetTimeSeconds > 1e-6 ? directDistanceM / targetTimeSeconds : 0;
   }
   if (recordingPreLaunchRemaining > 0) directSpeedMps = 0;
-  const directProgress = Math.max(0, Math.min(1, directSpeedMps / recordingSpeedometerMaxMps));
-  directFill.style.strokeDashoffset = String((1 - directProgress) * 100);
-  directNeedle.setAttribute('transform', `rotate(${directProgress * 180 - 90} 80 82)`);
-  directValue.textContent = directSpeedMps.toFixed(1);
-  directSub.textContent = `${directDistanceM.toFixed(2)} m · 平均`;
 
-  const topSpinRpm = sample && recordingPreLaunchRemaining <= 0
+  // During a contact pause the exact post-impact value is the source of truth.
+  // Do not let an interpolated sample hide the discrete change made by the
+  // table resolver at the collision instant.
+  const activeImpact = recordingImpactPauseRemaining > 0 && result
+    ? result.impacts[recordingFocusImpact - 1] ?? null
+    : null;
+  const topSpinRpm = activeImpact
+    ? activeImpact.afterTopSpinRpm
+    : sample && recordingPreLaunchRemaining <= 0
     ? topSpinRpmFromAngularZ(sample.angularVelocity.z)
     : 0;
-  const signedRpm = Math.round(topSpinRpm);
-  rpmValue.textContent = signedRpm > 0 ? `+${signedRpm}` : String(signedRpm);
-  const neutralSpin = Math.abs(topSpinRpm) <= 25;
-  rpmSense.textContent = neutralSpin ? '接近不转 · 方向示意' : `${topSpinRpm > 0 ? '上旋' : '下旋'} · 方向示意`;
-  const spinProgress = Math.max(0, Math.min(1, Math.abs(topSpinRpm) / recordingSpinometerMaxRpm));
-  spinOrbit.classList.toggle('reverse', topSpinRpm < -25);
-  spinOrbit.classList.toggle('neutral', neutralSpin);
-  spinOrbit.style.opacity = neutralSpin ? '0.38' : String(0.45 + spinProgress * 0.55);
-  spinOrbit.style.animationDuration = `${Math.max(0.72, 2.4 - spinProgress * 1.45).toFixed(2)}s`;
+  recordingSpeedometer.update({
+    directSpeedMps,
+    directDistanceM,
+    flightSpeedMps: speedMps,
+    rpm: topSpinRpm,
+    impact: activeImpact
+      ? {
+        bounceIndex: recordingFocusImpact,
+        beforeRpm: activeImpact.beforeTopSpinRpm,
+        afterRpm: activeImpact.afterTopSpinRpm,
+        contactSpeedMps: Math.hypot(activeImpact.contactVx, activeImpact.contactVz),
+      }
+      : null,
+  });
+  if (activeImpact) {
+    frictionSticker.innerHTML =
+      `<span class="sticker-kicker">接触瞬间 · 第${recordingFocusImpact}次落台</span>` +
+      '<strong>摩擦力</strong>' +
+      '<span>台面对球的切向力</span>' +
+      `<small>方向与接触点的相对滑动相反 · 接触滑动 ${Math.hypot(activeImpact.contactVx, activeImpact.contactVz).toFixed(2)} m/s<br>自转 ${Math.round(activeImpact.beforeTopSpinRpm)} → ${Math.round(activeImpact.afterTopSpinRpm)} RPM</small>`;
+    frictionSticker.classList.add('visible');
+  } else {
+    frictionSticker.classList.remove('visible');
+    frictionSticker.innerHTML = '';
+  }
 }
 
 function updateRecordingCaption(): void {
@@ -735,16 +717,18 @@ function updateRecordingCaption(): void {
   // The first-part take is also the future voiceover timing reference. Keep
   // five readable cards aligned to the spoken sentences instead of exposing
   // every internal camera, slow-motion and impact state as a new subtitle.
-  const [secondCue, thirdCue, fourthCue, fifthCue] = recordingVoiceoverCueTimesSeconds;
+  const [secondCue, thirdCue, fourthCue, fifthCue, sixthCue] = recordingVoiceoverCueTimesSeconds;
   const text = recordingCycleElapsed < secondCue
-    ? '先看这个黄白相间的球，从发球点出手。'
+    ? '先看这个球。'
     : recordingCycleElapsed < thirdCue
-      ? '第一次落台以后，球还是下旋。'
+      ? '发球时，球拍摩擦球的中下部，给它带来下旋。'
       : recordingCycleElapsed < fourthCue
-        ? '接着看第二跳，也就是球落到对方台面上以后弹起的这一跳。'
+        ? '第一次落台以后，球还是下旋。'
         : recordingCycleElapsed < fifthCue
-          ? '第二跳弹起以后，球仍是下旋，只不过下旋的转速比之前低一些。'
-          : '相信看到这里，有些聪明的球友已经猜到这个视频标题的含义了。';
+          ? '接着看第二跳，也就是球落到对方台面上以后弹起的这一跳。'
+          : recordingCycleElapsed < sixthCue
+            ? '第二跳弹起以后，球仍是下旋，只不过下旋的转速比之前低一些。'
+            : '相信看到这里，有些聪明的球友已经猜到这个视频标题的含义了。';
   textEl.textContent = text;
   caption.style.borderBottomColor = '#ffffff';
   caption.classList.add('visible');

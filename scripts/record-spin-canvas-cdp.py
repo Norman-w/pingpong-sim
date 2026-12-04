@@ -161,6 +161,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ball-mode", choices=("pair", "single"), default="pair", help="record one yellow-white standard ball for the opening section")
     parser.add_argument("--frames", type=int, default=720)
     parser.add_argument("--fps", type=int, choices=(30, 60), default=60)
+    parser.add_argument("--duration", type=float, help="voiceover-led editorial duration in seconds")
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--telemetry-out", type=Path)
     parser.add_argument("--no-captions", action="store_true", help="leave subtitle rendering to the editor")
@@ -183,9 +184,10 @@ def main() -> None:
 
     profile_dir = Path(tempfile.mkdtemp(prefix="pingpong-cdp-"))
     captions_query = "&recordingCaptions=0" if args.no_captions else ""
+    duration_query = f"&recordingDuration={args.duration:.3f}" if args.duration and args.duration > 1 else ""
     url = (
         "http://192.168.7.187:5173/pingpong-sim/"
-        f"?recording=spin-reversal&recordingFps={args.fps}&mode={args.mode}&recordingShot={args.shot}&recordingBallMode={args.ball_mode}&manual=1{captions_query}"
+        f"?recording=spin-reversal&recordingFps={args.fps}&mode={args.mode}&recordingShot={args.shot}&recordingBallMode={args.ball_mode}&manual=1{duration_query}{captions_query}"
     )
     chrome_args = [
         str(args.chrome),

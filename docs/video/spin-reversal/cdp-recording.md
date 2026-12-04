@@ -11,6 +11,7 @@ python3 scripts/record-spin-canvas-cdp.py \
   --mode standard \
   --frames 720 \
   --fps 60 \
+  --duration 29.389 \
   --out-dir /Users/norman/Movies/pingpong-sim/raw/standard
 ```
 
