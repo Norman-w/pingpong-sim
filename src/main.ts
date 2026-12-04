@@ -265,8 +265,13 @@ const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
 // the result created a several-second empty tail in the previous capture.
 const recordingPostSecondBounceSeconds = 1.10;
 const recordingPostSecondBounceSettleSeconds = 0.85;
+// Give the opening frame a real preparation beat.  The source take must show
+// the ball at its launch point before the flight begins; otherwise the first
+// visible frame reads like a crop from the middle of a rally.
+const recordingPreLaunchHoldSeconds = 1.40;
 let recordingCycleElapsed = 0;
 let recordingLaunchPending = false;
+let recordingPreLaunchRemaining = 0;
 const recordingImpactCounts = new WeakMap<RapierBall, number>();
 let recordingContactSlowPhase: RecordingContactSlowPhase = 'idle';
 let recordingContactSlowPhaseElapsed = 0;
@@ -292,6 +297,7 @@ async function startRecordingSpinCycle(): Promise<void> {
   if (recordingLaunchPending) return;
   recordingLaunchPending = true;
   recordingCycleElapsed = 0;
+  recordingPreLaunchRemaining = 0;
   recordingContactSlowPhase = 'idle';
   recordingContactSlowPhaseElapsed = 0;
   recordingContactSlowStartedFromBetween = false;
@@ -308,6 +314,10 @@ async function startRecordingSpinCycle(): Promise<void> {
   recordingCamera?.reset();
   try {
     await topicDemoApi.startSpinReversalDemo(recordingSpinMode);
+    // The demo spawns the real physics balls synchronously.  Hold that
+    // measured launch pose for a short, explicit preparation beat so capture
+    // starts with "ready -> serve", not with a ball already in mid-air.
+    recordingPreLaunchRemaining = recordingPreLaunchHoldSeconds;
   } finally {
     recordingLaunchPending = false;
   }
@@ -660,7 +670,7 @@ function updateRecordingChapter(): void {
     return;
   }
   if (chapter.style.display === 'none') chapter.style.display = '';
-  const titleHoldSeconds = recordingCameraShot === 'overview' ? 4.2 : 1.8;
+  const titleHoldSeconds = recordingCameraShot === 'overview' ? 5.0 : 3.6;
   document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > titleHoldSeconds);
   if (recordingImpactPauseRemaining > 0) {
     chapter.textContent = recordingCameraShot === 'force'
@@ -739,7 +749,10 @@ function updateRecordingCaption(): void {
   }
   let text = '同一张球台，只改变出手时的下旋大小。';
   let accent = '#54d6ff';
-  if (recordingImpactPauseRemaining > 0) {
+  if (recordingPreLaunchRemaining > 0) {
+    text = '准备发球：先看球从这里出手，再看它落台后的旋转。';
+    accent = '#ffffff';
+  } else if (recordingImpactPauseRemaining > 0) {
     text = recordingCameraShot === 'force'
       ? '先停在蹭台这一瞬间：接下来一次只看一个力。'
       : recordingFocusImpact >= 2
@@ -845,17 +858,19 @@ function animate(): void {
   // follows the same trajectory; only camera phase timing/interpolation uses
   // trackingSpeed.
   if (recordingMode === 'spin-reversal') recordingCycleElapsed += elapsedSeconds;
-  startContactSlowMotionIfNeeded();
+  const preLaunchActive = recordingPreLaunchRemaining > 0;
+  if (!preLaunchActive) startContactSlowMotionIfNeeded();
   const impactPauseActive = recordingImpactPauseRemaining > 0;
   // Start the eased first→second-bounce travel before stepping physics on the
   // first frame after the contact hold. This avoids one accidental full-speed
   // frame that would make the outgoing arc jump.
-  if (!impactPauseActive) startRecordingBetweenBounceIfNeeded();
-  const recordingScale = impactPauseActive ? 0 : recordingContactPhysicsScale();
+  if (!impactPauseActive && !preLaunchActive) startRecordingBetweenBounceIfNeeded();
+  const recordingScale = impactPauseActive || preLaunchActive ? 0 : recordingContactPhysicsScale();
   physicsStep(elapsedSeconds * recordingScale, {
     smoothRecording: recordingMode === 'spin-reversal',
   });
-  if (impactPauseActive) recordingImpactPauseRemaining = Math.max(0, recordingImpactPauseRemaining - elapsedSeconds);
+  if (preLaunchActive) recordingPreLaunchRemaining = Math.max(0, recordingPreLaunchRemaining - elapsedSeconds);
+  else if (impactPauseActive) recordingImpactPauseRemaining = Math.max(0, recordingImpactPauseRemaining - elapsedSeconds);
   else {
     advanceRecordingContactSlowPhase(elapsedSeconds);
     advanceRecordingBetweenBouncePhase(elapsedSeconds);
