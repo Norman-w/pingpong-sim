@@ -60,6 +60,8 @@ export interface RapierBall {
   recordingSettling?: boolean;
   recordingSettleEndAt?: number;
   recordingHeld?: boolean;
+  /** Angular velocity to preserve while the recording holds the final pose. */
+  recordingHoldAngularVelocity?: { x: number; y: number; z: number };
   /** Recording-only colour used for contact cues; physics never reads it. */
   recordingColor?: number;
 }

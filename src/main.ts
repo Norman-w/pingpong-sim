@@ -231,6 +231,21 @@ type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'
   ? requestedSpinMode
   : 'reversal';
+const recordingSingleBall = recordingMode === 'spin-reversal'
+  && new URLSearchParams(window.location.search).get('recordingBallMode') === 'single';
+const RECORDING_SINGLE_BALL_COLOR = 0xffdf32;
+
+function recordingFocusColor(): number {
+  if (recordingSingleBall) return RECORDING_SINGLE_BALL_COLOR;
+  return recordingSpinMode === 'standard' ? 0x54d6ff : 0xff5d73;
+}
+
+function recordingBallLabel(color?: number): string {
+  if (recordingSingleBall && color === RECORDING_SINGLE_BALL_COLOR) return '黄白球';
+  if (color === 0x54d6ff) return '蓝球';
+  if (color === 0xff5d73) return '红球';
+  return '球';
+}
 // The two launch lanes are deliberately separated in z.  Start each detail
 // camera on the lane that the narration actually follows; using one midpoint
 // anchor made the blue standard ball miss the first contact by a full lane.
@@ -253,7 +268,7 @@ const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-rev
   ? initRecordingEffects({
     scene,
     tableTopY: TABLE_TOP_Y,
-    focusBallLabel: recordingSpinMode === 'standard' ? '蓝球' : '红球',
+    focusBallLabel: recordingBallLabel(recordingFocusColor()),
     showArrows: recordingCameraShot === 'force',
     showCard: recordingCameraShot === 'force',
   })
@@ -287,7 +302,7 @@ let recordingPendingCameraFocusPoint: THREE.Vector3 | null = null;
 let recordingFocusImpact = 0;
 
 const recordingPhaseLabels: Record<RecordingCameraPhase, string> = {
-  establish: '开场 · 先看两球的起始状态',
+  establish: recordingSingleBall ? '开场 · 先看一个球的起始状态' : '开场 · 先看两球的起始状态',
   approach: '推进 · 跟到球网和落点区域',
   contact: '接触 · 看清落台和旋转变化',
   hold: '停留 · 给数据和结论留出时间',
@@ -487,7 +502,7 @@ function setRecordingBallOpacity(ball: RapierBall, opacity: number): void {
 
 function updateRecordingFocusVisuals(): void {
   if (recordingMode !== 'spin-reversal') return;
-  const focusColor = recordingSpinMode === 'standard' ? 0x54d6ff : 0xff5d73;
+  const focusColor = recordingFocusColor();
   for (const ball of getBalls()) {
     if (ball.recordingColor === undefined) continue;
     // Keep the selected path fully readable and deliberately recede the
@@ -544,14 +559,24 @@ function retireCompletedRecordingBalls(deltaSeconds: number): void {
       }, true);
       if (ball.recordingSettleEndAt !== undefined && recordingCycleElapsed >= ball.recordingSettleEndAt) {
         ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-        ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        const angularVelocity = ball.body.angvel();
+        ball.recordingHoldAngularVelocity = {
+          x: angularVelocity.x,
+          y: angularVelocity.y,
+          z: angularVelocity.z,
+        };
         ball.recordingSettling = false;
         ball.recordingHeld = true;
       }
     } else if (ball.recordingHeld) {
       // Reassert the final pose while subtitles and the conclusion beat finish.
       ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      ball.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      // Keep the real post-bounce spin visible while the explanatory hold is
+      // on screen. Zeroing angular velocity here made the coloured seam stop
+      // immediately after the second bounce, which falsely read as “no spin”.
+      if (ball.recordingHoldAngularVelocity) {
+        ball.body.setAngvel(ball.recordingHoldAngularVelocity, true);
+      }
     }
   }
 }
@@ -578,16 +603,12 @@ function updateRecordingImpactCues(): void {
   // If both paths touch the table on the same simulation tick, put the path
   // named by the current chapter on top so the event card agrees with the
   // narration instead of being overwritten by iteration order.
-  const focusColor = recordingSpinMode === 'standard' ? 0x54d6ff : 0xff5d73;
+  const focusColor = recordingFocusColor();
   pending.sort((left, right) => Number(left.ball.recordingColor === focusColor) - Number(right.ball.recordingColor === focusColor));
   for (const item of pending) {
     const ball = item.ball;
     if (!ball.lastTableImpact) continue;
-    const ballLabel = ball.recordingColor === 0x54d6ff
-      ? '蓝球'
-      : ball.recordingColor === 0xff5d73
-        ? '红球'
-        : '球';
+    const ballLabel = recordingBallLabel(ball.recordingColor);
     // The force take explains both table contacts. The focus cue manager keeps
     // one contact window active at a time, so the first and second jump never
     // produce overlapping arrow sets.
@@ -703,7 +724,7 @@ function updateRecordingCameraFocus(): void {
     recordingImpactPauseRemaining <= 0 &&
     recordingBetweenBouncePhase !== 'idle'
   ) {
-    const focusColor = recordingSpinMode === 'standard' ? 0x54d6ff : 0xff5d73;
+    const focusColor = recordingFocusColor();
     const focusBall = getBalls().find(ball => ball.recordingColor === focusColor);
     if (focusBall) {
       const position = focusBall.body.translation();
@@ -755,6 +776,10 @@ function updateRecordingCaption(): void {
   } else if (recordingImpactPauseRemaining > 0) {
     text = recordingCameraShot === 'force'
       ? '先停在蹭台这一瞬间：接下来一次只看一个力。'
+      : recordingSingleBall
+        ? recordingFocusImpact >= 2
+          ? '第二跳以后，这个球还是下旋，只是转得更慢。'
+          : '第一跳：先看台面摩擦怎样削弱下旋。'
       : recordingFocusImpact >= 2
         ? recordingSpinMode === 'standard'
           ? '第二跳之后，蓝球的下旋还在，只是明显减弱。'
@@ -772,6 +797,8 @@ function updateRecordingCaption(): void {
   } else if (recordingCycleElapsed < 1.5) {
     text = recordingCameraShot === 'force'
       ? '停在蹭台这一刻：先看摩擦，再看台面托力。'
+      : recordingSingleBall
+        ? '黄白球：先看它发出去，再看两次落台后的旋转。'
       : recordingSpinMode === 'standard'
         ? '蓝球：正常摩擦，落台后下旋变小，但不会自己翻面。'
         : recordingSpinMode === 'critical'

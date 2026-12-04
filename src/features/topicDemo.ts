@@ -189,17 +189,29 @@ function renderSpinReversal(mode: SpinReversalMode): void {
   });
   clearDemoLines();
   if (!demoActive) return;
+  const recording = new URLSearchParams(window.location.search).get('recording') === 'spin-reversal';
+  const recordingSingleBall = recording
+    && new URLSearchParams(window.location.search).get('recordingBallMode') === 'single';
   // Keep the measured blue/red paths in the recording as a quiet spatial
   // guide. They are the same sampled trajectories used by the simulation;
   // the live coloured balls remain the focus, while the lines make the
   // first landing and the post-bounce arc impossible to lose at a cut.
-  for (const line of buildSpinTrajectoryLines(run)) {
+  const trajectoryLines = buildSpinTrajectoryLines(run);
+  if (recordingSingleBall) {
+    // The opening section follows one physical ball. Do not leave the later
+    // comparison trail on screen, otherwise a single-ball explanation still
+    // looks like two experiments before the comparison chapter begins.
+    trajectoryLines.splice(1, 1);
+  }
+  for (const line of trajectoryLines) {
     const material = line.material as THREE.LineBasicMaterial;
-    const isRecording = new URLSearchParams(window.location.search).get('recording') === 'spin-reversal';
+    if (recordingSingleBall) material.color.setHex(0xffdf32);
     // Keep the measured path bright and above the table so the incoming arc,
     // net crossing and opponent-side rebound remain visible in the take.
-    const focusColor = spinReversalMode === 'standard' ? 0x54d6ff : 0xff5d73;
-    material.opacity = isRecording
+    const focusColor = recordingSingleBall
+      ? 0xffdf32
+      : spinReversalMode === 'standard' ? 0x54d6ff : 0xff5d73;
+    material.opacity = recording
       ? (material.color.getHex() === focusColor ? 0.90 : 0.42)
       : 0.92;
     material.depthTest = false;
@@ -209,7 +221,7 @@ function renderSpinReversal(mode: SpinReversalMode): void {
     deps.scene.add(line);
     demoLines.push(line);
 
-    if (isRecording) {
+    if (recording) {
       // LineBasicMaterial is one device pixel wide on WebGL, so it fades at
       // phone-sized playback even when its opacity is high. A narrow tube
       // follows the same sampled analytical points and gives the path a
@@ -456,6 +468,8 @@ async function startPresetTopicDemo(id: Exclude<DemoId, 'topspin' | 'spin-revers
 
 async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
   const recordingSpinDemo = new URLSearchParams(window.location.search).get('recording') === 'spin-reversal';
+  const recordingSingleBall = recordingSpinDemo
+    && new URLSearchParams(window.location.search).get('recordingBallMode') === 'single';
   if (demoActive) exitTopicDemo();
   closeAllUiPopups();
   deps.trackingDemo.stopTrackingDemo(false);
@@ -465,7 +479,7 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
   deps.receiveStance.contactTechnique = deps.receiveStance.preferTechniqueForPreset(deps.machineUiApi.activePreset);
   deps.receiveStance.updateTechniqueOptions();
   deps.receiveStance.applyDemoObserverSetup({ eyeHeightMm: 1600, stance: 'mid' });
-  // Keep the actual STL table and both physical balls visible in Chromium.
+  // Keep the actual STL table and the physical ball(s) visible in Chromium.
   // The top-down god view hides the single-sided imported table surface; the
   // referee view remains a real 3D shot and changes no physics.
   if (recordingSpinDemo) {
@@ -482,10 +496,12 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
 
   const run = currentSpinRun;
   if (!run) return;
-  const launches: Array<{ result: SpinReversalResult; profile: TableImpactProfile; zOffsetMm: number; color: number }> = [
-    { result: run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0x54d6ff },
-    { result: run.comparison, profile: run.comparisonProfile, zOffsetMm: 180, color: 0xff5d73 },
-  ];
+  const launches: Array<{ result: SpinReversalResult; profile: TableImpactProfile; zOffsetMm: number; color: number }> = recordingSingleBall
+    ? [{ result: run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0xffdf32 }]
+    : [
+      { result: run.standard, profile: TABLE_IMPACT_PROFILES.standard, zOffsetMm: -180, color: 0x54d6ff },
+      { result: run.comparison, profile: run.comparisonProfile, zOffsetMm: 180, color: 0xff5d73 },
+    ];
   let trackedBall: RapierBall | undefined;
   for (const [index, launch] of launches.entries()) {
     const solution = index === 0 ? run.standardSolution : run.comparisonSolution;
@@ -511,6 +527,7 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
       ball.recordingSettling = false;
       ball.recordingSettleEndAt = undefined;
       ball.recordingHeld = false;
+      ball.recordingHoldAngularVelocity = undefined;
       ball.recordingColor = launch.color;
     }
     if (index === 1) trackedBall = ball;
