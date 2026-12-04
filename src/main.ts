@@ -723,13 +723,17 @@ function updateRecordingCaption(): void {
     return;
   }
   // The first-part take is also the future voiceover timing reference. Keep
-  // only three readable cards instead of exposing every internal camera,
-  // slow-motion and impact state as a new subtitle sentence.
-  const text = recordingCycleElapsed < 3.5
-    ? '先看这一个黄白相间的球，从发球点出手。'
-    : recordingCycleElapsed < 7.8
-      ? '第一次落台后，球还是下旋。接着看第二跳，也就是对方台面上弹起的这一跳。'
-      : '球弹起以后还在自转；等它快要落到第三次台面之前，这一段先停在这里。';
+  // five readable cards aligned to the spoken sentences instead of exposing
+  // every internal camera, slow-motion and impact state as a new subtitle.
+  const text = recordingCycleElapsed < 2.8
+    ? '先看这个黄白相间的球，从发球点出手。'
+    : recordingCycleElapsed < 4.5
+      ? '第一次落台以后，球还是下旋。'
+      : recordingCycleElapsed < 7.9
+        ? '接着看第二跳，也就是球落到对方台面上以后弹起的这一跳。'
+        : recordingCycleElapsed < 11.5
+          ? '第二跳弹起以后，球仍是下旋，只不过下旋的转速比之前低一些。'
+          : '相信看到这里，有些聪明的球友已经猜到这个视频标题的含义了。';
   textEl.textContent = text;
   caption.style.borderBottomColor = '#ffffff';
   caption.classList.add('visible');
