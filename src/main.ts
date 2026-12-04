@@ -170,6 +170,10 @@ const requestedSpinMode = new URLSearchParams(window.location.search).get('mode'
 const requestedRecordingFps = Number(new URLSearchParams(window.location.search).get('recordingFps'));
 const requestedRecordingShot = new URLSearchParams(window.location.search).get('recordingShot');
 const recordingCaptionsEnabled = new URLSearchParams(window.location.search).get('recordingCaptions') !== '0';
+// The normal-speed voice track is the timing master for the opening take.
+// These are the starts from the generated SRT; the canvas captions follow
+// them instead of shortening or time-stretching the audio to fit the picture.
+const recordingVoiceoverCueTimesSeconds = [2.72, 4.56, 7.96, 11.68] as const;
 // The external capture target is 60 fps by default. A capped elapsed step
 // keeps one long browser hitch from teleporting the ball across a whole
 // capture interval; the browser can hold the previous canvas frame instead.
@@ -725,13 +729,14 @@ function updateRecordingCaption(): void {
   // The first-part take is also the future voiceover timing reference. Keep
   // five readable cards aligned to the spoken sentences instead of exposing
   // every internal camera, slow-motion and impact state as a new subtitle.
-  const text = recordingCycleElapsed < 2.8
+  const [secondCue, thirdCue, fourthCue, fifthCue] = recordingVoiceoverCueTimesSeconds;
+  const text = recordingCycleElapsed < secondCue
     ? '先看这个黄白相间的球，从发球点出手。'
-    : recordingCycleElapsed < 4.5
+    : recordingCycleElapsed < thirdCue
       ? '第一次落台以后，球还是下旋。'
-      : recordingCycleElapsed < 7.9
+      : recordingCycleElapsed < fourthCue
         ? '接着看第二跳，也就是球落到对方台面上以后弹起的这一跳。'
-        : recordingCycleElapsed < 11.5
+        : recordingCycleElapsed < fifthCue
           ? '第二跳弹起以后，球仍是下旋，只不过下旋的转速比之前低一些。'
           : '相信看到这里，有些聪明的球友已经猜到这个视频标题的含义了。';
   textEl.textContent = text;
