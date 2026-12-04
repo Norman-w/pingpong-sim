@@ -20,6 +20,7 @@ import {
   type RecordingCameraApi,
 } from './features/recordingCamera';
 import { initRecordingEffects, type RecordingEffectsApi } from './features/recordingEffects';
+import { recordingEditorialEndMs } from './features/spinReversalDemo';
 
 //#endregion
 
@@ -182,11 +183,11 @@ if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = rec
 // Presentation rates only choose how quickly the already-integrated physical
 // recording is sampled. They never change the collision solver's dt or alter
 // the saved angular velocity/orientation.
-const recordingContactSlowScale = 0.035;
+const recordingContactSlowScale = 0.022;
 // Keep the whole physical arc readable before and after each deterministic
 // contact window. These are presentation rates only; the stored trajectory
 // and angular velocities remain unchanged.
-const recordingApproachScale = 0.22;
+const recordingApproachScale = 0.16;
 // This is an editorial overlay duration only. The sampled physical clock
 // continues independently, so a force card can never make the ball spin at a
 // wall-clock rate.
@@ -199,7 +200,7 @@ const recordingImpactPauseSeconds = recordingCameraShot === 'force'
     ? 0.65
     : 1.20;
 // Between contacts, sample the same physical arc more slowly for readability.
-const recordingBetweenBounceScale = 0.10;
+const recordingBetweenBounceScale = 0.065;
 // Hold the first measured landing long enough to prove the first bounce, then
 // hand the camera to the recorded opponent-side landing.
 const recordingFirstBounceFocusHoldSeconds = 1.80;
@@ -432,7 +433,7 @@ function updateRecordingReplay(elapsedSeconds: number): void {
   // against wall-clock time.
   if (recordingPreLaunchRemaining <= 0) {
     const result = recordingReplayResultForClock();
-    const endTime = result?.points.at(-1)?.timeMs ?? 0;
+    const endTime = result ? recordingEditorialEndMs(result) : 0;
     const rate = recordingReplayRateAt(recordingReplayPhysicalTimeSeconds);
     recordingReplayPhysicalTimeSeconds = Math.min(
       endTime / 1000,
@@ -724,11 +725,11 @@ function updateRecordingCaption(): void {
   // The first-part take is also the future voiceover timing reference. Keep
   // only three readable cards instead of exposing every internal camera,
   // slow-motion and impact state as a new subtitle sentence.
-  const text = recordingCycleElapsed < 3.0
+  const text = recordingCycleElapsed < 3.5
     ? '先看这一个黄白相间的球，从发球点出手。'
-    : recordingCycleElapsed < 8.0
-      ? '第一次落台后，球还是下旋；接着看第二跳前，球面分区还在转。'
-      : '第二跳以后先停一下：这个球仍在自转，只是转得更慢。';
+    : recordingCycleElapsed < 7.8
+      ? '第一次落台后，球还是下旋。接着看第二跳，也就是对方台面上弹起的这一跳。'
+      : '球弹起以后还在自转；等它快要落到第三次台面之前，这一段先停在这里。';
   textEl.textContent = text;
   caption.style.borderBottomColor = '#ffffff';
   caption.classList.add('visible');

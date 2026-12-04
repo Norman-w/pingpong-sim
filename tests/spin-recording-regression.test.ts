@@ -1,6 +1,6 @@
 import { impactArrowDirections } from '../src/features/recordingEffects';
 import type { TableImpactEvent } from '../src/domain/tableImpact';
-import { createSpinReversalRun } from '../src/features/spinReversalDemo';
+import { createSpinReversalRun, recordingEditorialEndMs } from '../src/features/spinReversalDemo';
 import { sampleSpinTrajectory } from '../src/domain/spinReversal';
 import { TABLE_CONTACT_Y } from '../src/domain/tableImpact';
 
@@ -74,6 +74,12 @@ export async function runSpinRecordingRegressionSuite(): Promise<void> {
 
   const extended = createSpinReversalRun('standard').recordingStandard;
   assert(extended.impacts.length >= 3, '录屏延长段必须继续完成第三次真实落台');
+  const editorialEndMs = recordingEditorialEndMs(extended);
+  assert(editorialEndMs < extended.impacts[2].timeMs,
+    '第一部分的录屏轨迹必须在第三次落台前结束');
+  const editorialEndPoint = sampleSpinTrajectory(extended, editorialEndMs);
+  assert(editorialEndPoint.yMm > TABLE_CONTACT_Y * 1000,
+    '第一部分结束点必须仍在第三次落台上方');
   assert(extended.points.every(point => {
     const onTable = point.xMm >= 20 && point.xMm <= 2720 && point.zMm >= -1505 && point.zMm <= -20;
     return !onTable || point.yMm >= TABLE_CONTACT_Y * 1000 - 1e-6;

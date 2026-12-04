@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   getPreset,
   profileForSpinReversalMode,
+  sampleSpinTrajectory,
   simulateSpinReversal,
   solveLaunch,
   TABLE_IMPACT_PROFILES,
@@ -32,6 +33,29 @@ export interface SpinReversalRun {
 //#endregion
 
 //#region 私有成员
+/**
+ * The first-part edit ends while the ball is descending toward the third
+ * table contact. The third impact remains in the physical source so later
+ * chapters can use it, but it must not appear in this editorial take.
+ */
+export const RECORDING_END_BEFORE_NEXT_IMPACT_MS = 100;
+
+export function recordingEditorialEndMs(result: SpinReversalResult): number {
+  const lastPointMs = result.points.at(-1)?.timeMs ?? 0;
+  const nextImpactMs = result.impacts[2]?.timeMs;
+  if (nextImpactMs === undefined) return lastPointMs;
+  const previousImpactMs = result.impacts[1]?.timeMs ?? 0;
+  return Math.max(previousImpactMs, nextImpactMs - RECORDING_END_BEFORE_NEXT_IMPACT_MS);
+}
+
+function recordingEditorialPoints(result: SpinReversalResult): SpinReversalResult['points'] {
+  const endMs = recordingEditorialEndMs(result);
+  const points = result.points.filter(point => point.timeMs < endMs);
+  const finalPoint = sampleSpinTrajectory(result, endMs);
+  if (points.length === 0 || points.at(-1)!.timeMs < endMs) points.push(finalPoint);
+  return points;
+}
+
 function comparisonProfileForMode(mode: SpinReversalMode): TableImpactProfile {
   return mode === 'standard'
     ? TABLE_IMPACT_PROFILES['low-grip']
@@ -208,7 +232,8 @@ export function buildSpinTrajectoryLines(run: SpinReversalRun, recording = false
     [recording ? run.recordingComparison : run.comparison, 0xff5d73],
   ];
   return lines.map(([result, color]) => {
-    const points = result.points.map(point => new THREE.Vector3(
+    const sourcePoints = recording ? recordingEditorialPoints(result) : result.points;
+    const points = sourcePoints.map(point => new THREE.Vector3(
       point.xMm,
       point.yMm,
       point.zMm,
