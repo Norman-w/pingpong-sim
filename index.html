@@ -188,28 +188,47 @@
   body.recording-mode[data-recording-shot="force"] .recording-data-foot { font-size:8px; }
   body.recording-mode[data-recording-shot="force"] .recording-data-rpm { margin:5px 8px 0; padding:5px 6px 4px; font-size:9px; }
   .recording-metric-card > * { position:relative; z-index:1; }
-  .recording-speedometer { position:fixed; top:24px; right:24px; z-index:9; display:none; width:190px; min-height:156px; padding:10px 12px 9px; border:1px solid rgba(132,222,255,.42); border-radius:12px; background:linear-gradient(145deg,rgba(8,18,36,.94),rgba(8,12,27,.86)); box-shadow:0 12px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08); backdrop-filter:blur(10px); color:#e8f4ff; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.65); }
+  .recording-speedometer { position:fixed; top:24px; right:24px; z-index:9; display:none; width:430px; min-height:196px; padding:10px 11px 9px; border:1px solid rgba(132,222,255,.42); border-radius:12px; background:linear-gradient(145deg,rgba(8,18,36,.95),rgba(8,12,27,.88)); box-shadow:0 12px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08); backdrop-filter:blur(10px); color:#e8f4ff; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.65); }
   body.recording-mode .recording-speedometer { display:block; }
-  body.recording-mode[data-recording-shot="force"] .recording-speedometer { top:24px; right:24px; }
+  body.recording-mode[data-recording-shot="force"] .recording-speedometer { top:24px; right:24px; width:400px; }
   .recording-speedometer::before { content:''; position:absolute; inset:0 0 auto; height:2px; border-radius:12px 12px 0 0; background:linear-gradient(90deg,#54d6ff,#a26bff,#ff5d73); opacity:.95; }
   .recording-speedometer-head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#f4f8ff; font-size:12px; font-weight:800; }
   .recording-speedometer-head span:first-child { letter-spacing:.08em; }
   .recording-speedometer-live { padding:3px 6px; border:1px solid rgba(132,222,255,.38); border-radius:999px; color:#9ceaff; font:9px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.06em; }
-  .recording-speedometer-gauge { position:relative; height:80px; margin-top:4px; }
-  .recording-speedometer-gauge svg { display:block; width:100%; height:100%; overflow:visible; }
+  .recording-speedometer-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:7px; }
+  .recording-speed-cell { min-width:0; padding:6px 4px 5px; border:1px solid rgba(180,211,255,.14); border-radius:8px; background:rgba(255,255,255,.045); text-align:center; }
+  .recording-speed-cell.direct { border-color:rgba(255,209,102,.3); }
+  .recording-speed-cell.flight { border-color:rgba(84,214,255,.3); }
+  .recording-speed-cell.spin { border-color:rgba(255,93,115,.32); }
+  .recording-speed-cell-label { min-height:22px; color:#dcecff; font-size:10px; font-weight:800; line-height:1.1; }
+  .recording-speed-cell-label small { display:block; margin-top:2px; color:#8198b0; font-size:8px; font-weight:500; }
+  .recording-speed-gauge { position:relative; height:61px; margin-top:1px; }
+  .recording-speed-gauge svg { display:block; width:100%; height:100%; overflow:visible; }
   .recording-speedometer-track, .recording-speedometer-fill { fill:none; stroke-width:10; stroke-linecap:round; }
   .recording-speedometer-track { stroke:rgba(148,196,232,.16); }
-  .recording-speedometer-fill { stroke:#54d6ff; stroke-dasharray:100; stroke-dashoffset:100; filter:drop-shadow(0 0 4px rgba(84,214,255,.6)); transition:stroke-dashoffset .08s linear,stroke .18s ease; }
-  .recording-speedometer-needle { stroke:#fff4bf; stroke-width:2.5; stroke-linecap:round; filter:drop-shadow(0 0 3px rgba(255,209,102,.75)); transition:transform .08s linear; transform-origin:80px 82px; }
+  .recording-speedometer-fill { stroke:#54d6ff; stroke-dasharray:100; stroke-dashoffset:100; filter:drop-shadow(0 0 4px rgba(84,214,255,.6)); transition:stroke-dashoffset .08s linear; }
+  .recording-speed-cell.direct .recording-speedometer-fill { stroke:#ffd166; filter:drop-shadow(0 0 4px rgba(255,209,102,.6)); }
+  .recording-speedometer-needle { stroke:#fff4bf; stroke-width:2.5; stroke-linecap:round; filter:drop-shadow(0 0 3px rgba(255,209,102,.75)); }
   .recording-speedometer-hub { fill:#ffd166; stroke:#fff7d6; stroke-width:1.5; filter:drop-shadow(0 0 4px rgba(255,209,102,.75)); }
   .recording-speedometer-scale { fill:#8fa9c3; font:8px ui-monospace,SFMono-Regular,Menlo,monospace; }
-  .recording-speedometer-reading { display:flex; align-items:baseline; justify-content:center; gap:5px; margin-top:-1px; font-variant-numeric:tabular-nums; }
-  .recording-speedometer-reading strong { color:#fff; font:800 25px/1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:-.04em; }
-  .recording-speedometer-reading span { color:#9ceaff; font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace; }
-  .recording-speedometer-sub { margin-top:4px; color:#a9bdd3; font:9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; text-align:center; }
-  .recording-speedometer-note { margin-top:3px; color:#718ba5; font-size:8px; line-height:1.2; text-align:center; }
-  body.recording-mode[data-recording-shot="force"] .recording-speedometer { width:178px; min-height:148px; }
-  @media (max-width:700px) { .recording-speedometer { top:8px; right:8px; transform:scale(.86); transform-origin:top right; } }
+  .recording-speed-reading { display:flex; align-items:baseline; justify-content:center; gap:3px; margin-top:0; font-variant-numeric:tabular-nums; }
+  .recording-speed-reading strong { color:#fff; font:800 18px/1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:-.04em; }
+  .recording-speed-reading span { color:#9ceaff; font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .recording-speed-cell.direct .recording-speed-reading span { color:#ffe4a0; }
+  .recording-speed-sub { margin-top:3px; min-height:11px; color:#a9bdd3; font:8px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:nowrap; }
+  .recording-speedometer-note { margin-top:6px; color:#718ba5; font-size:8px; line-height:1.2; text-align:center; }
+  .recording-spin-gauge { position:relative; height:61px; margin-top:1px; }
+  .recording-spin-orbit { position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px; border:2px dashed rgba(255,93,115,.85); border-left-color:rgba(255,209,102,.95); border-radius:50%; filter:drop-shadow(0 0 4px rgba(255,93,115,.45)); animation:recording-spin-orbit 1.5s linear infinite; }
+  .recording-spin-orbit::before { content:'↻'; position:absolute; left:-7px; top:-9px; color:#ffd166; font:17px/1 ui-monospace,SFMono-Regular,Menlo,monospace; text-shadow:0 0 8px rgba(255,209,102,.85); }
+  .recording-spin-orbit::after { content:''; position:absolute; inset:7px; border:1px solid rgba(255,255,255,.14); border-radius:50%; }
+  .recording-spin-orbit.reverse { animation-direction:reverse; border-color:rgba(84,214,255,.85); border-left-color:rgba(255,209,102,.95); }
+  .recording-spin-orbit.reverse::before { content:'↺'; color:#9ceaff; }
+  .recording-spin-orbit.neutral { animation-play-state:paused; }
+  .recording-spin-rpm { position:absolute; inset:0; display:grid; place-content:center; align-content:center; gap:1px; }
+  .recording-spin-rpm strong { color:#fff; font:800 17px/1 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .recording-spin-rpm span { color:#ffb8c3; font:700 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.08em; }
+  .recording-speed-cell.spin .recording-speed-sub { color:#ffb8c3; }
+  @media (max-width:700px) { .recording-speedometer { top:8px; right:8px; width:calc(100vw - 16px); transform:scale(.86); transform-origin:top right; } }
   .recording-data-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:11px 13px 9px; border-bottom:1px solid rgba(153,207,255,.16); }
   .recording-data-kicker { display:block; color:#85e6ff; font:9px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.16em; }
   .recording-data-head strong { display:block; margin-top:3px; color:#f4f8ff; font-size:13px; letter-spacing:.02em; }
@@ -263,6 +282,7 @@
   body.recording-mode .recording-event.visible { display:block; opacity:1; transform:translateY(0); }
   .recording-event.pulse { animation:recording-event-pulse .42s ease-out; }
   @keyframes recording-event-pulse { 0% { box-shadow:0 0 0 0 rgba(255,209,102,.55); } 100% { box-shadow:0 0 0 14px rgba(255,209,102,0); } }
+  @keyframes recording-spin-orbit { to { transform:rotate(360deg); } }
   .demo-legend { margin-top:8px; display:flex; gap:12px; color:#a9b3c5; }
   .demo-legend i { display:inline-block; width:18px; height:3px; margin-right:4px; vertical-align:middle; }
   .demo-metrics { margin-top:8px; padding:7px 8px; border-radius:6px; background:rgba(255,93,115,.08); color:#d7dfef; line-height:1.5; font-variant-numeric:tabular-nums; }
@@ -328,21 +348,46 @@
 </div>
 <div id="spin-recording-metric-card" class="recording-metric-card" aria-live="polite"></div>
 <div id="spin-recording-speedometer" class="recording-speedometer" aria-live="polite" aria-label="当前球速">
-  <div class="recording-speedometer-head"><span>当前球速</span><span class="recording-speedometer-live">LIVE</span></div>
-  <div class="recording-speedometer-gauge">
-    <svg viewBox="0 0 160 92" role="img" aria-label="球速仪表盘">
-      <path class="recording-speedometer-track" pathLength="100" d="M20 82 A60 60 0 0 1 140 82"></path>
-      <path id="spin-recording-speedometer-fill" class="recording-speedometer-fill" pathLength="100" d="M20 82 A60 60 0 0 1 140 82"></path>
-      <line id="spin-recording-speedometer-needle" class="recording-speedometer-needle" x1="80" y1="82" x2="80" y2="28"></line>
-      <circle class="recording-speedometer-hub" cx="80" cy="82" r="4"></circle>
-      <text class="recording-speedometer-scale" x="15" y="91">0</text>
-      <text class="recording-speedometer-scale" x="75" y="21">5</text>
-      <text class="recording-speedometer-scale" x="136" y="91">10</text>
-    </svg>
+  <div class="recording-speedometer-head"><span>三项运动读数</span><span class="recording-speedometer-live">PHYSICS</span></div>
+  <div class="recording-speedometer-grid">
+    <div class="recording-speed-cell direct">
+      <div class="recording-speed-cell-label">起点 → 目标<small>直线平均</small></div>
+      <div class="recording-speed-gauge">
+        <svg viewBox="0 0 160 92" role="img" aria-label="起点到理论目标点的直线平均速度">
+          <path class="recording-speedometer-track" pathLength="100" d="M20 82 A60 60 0 0 1 140 82"></path>
+          <path id="spin-recording-direct-speed-fill" class="recording-speedometer-fill" pathLength="100" d="M20 82 A60 60 0 0 1 140 82"></path>
+          <line id="spin-recording-direct-speed-needle" class="recording-speedometer-needle" x1="80" y1="82" x2="80" y2="28"></line>
+          <circle class="recording-speedometer-hub" cx="80" cy="82" r="4"></circle>
+          <text class="recording-speedometer-scale" x="15" y="91">0</text><text class="recording-speedometer-scale" x="75" y="21">5</text><text class="recording-speedometer-scale" x="136" y="91">10</text>
+        </svg>
+      </div>
+      <div class="recording-speed-reading"><strong id="spin-recording-direct-speed-value">0.0</strong><span>m/s</span></div>
+      <div id="spin-recording-direct-speed-sub" class="recording-speed-sub">0.00 m · 平均</div>
+    </div>
+    <div class="recording-speed-cell flight">
+      <div class="recording-speed-cell-label">轨迹飞行<small>当前瞬时</small></div>
+      <div class="recording-speed-gauge">
+        <svg viewBox="0 0 160 92" role="img" aria-label="球在当前飞行轨迹上的瞬时速度">
+          <path class="recording-speedometer-track" pathLength="100" d="M20 82 A60 60 0 0 1 140 82"></path>
+          <path id="spin-recording-flight-speed-fill" class="recording-speedometer-fill" pathLength="100" d="M20 82 A60 60 0 0 1 140 82"></path>
+          <line id="spin-recording-flight-speed-needle" class="recording-speedometer-needle" x1="80" y1="82" x2="80" y2="28"></line>
+          <circle class="recording-speedometer-hub" cx="80" cy="82" r="4"></circle>
+          <text class="recording-speedometer-scale" x="15" y="91">0</text><text class="recording-speedometer-scale" x="75" y="21">5</text><text class="recording-speedometer-scale" x="136" y="91">10</text>
+        </svg>
+      </div>
+      <div class="recording-speed-reading"><strong id="spin-recording-flight-speed-value">0.0</strong><span>m/s</span></div>
+      <div id="spin-recording-flight-speed-sub" class="recording-speed-sub">0.0 km/h · 瞬时</div>
+    </div>
+    <div class="recording-speed-cell spin">
+      <div class="recording-speed-cell-label">自转转速<small>符号对应方向</small></div>
+      <div class="recording-spin-gauge">
+        <div id="spin-recording-spin-orbit" class="recording-spin-orbit neutral"></div>
+        <div class="recording-spin-rpm"><strong id="spin-recording-rpm-value">0</strong><span>RPM</span></div>
+      </div>
+      <div id="spin-recording-rpm-sense" class="recording-speed-sub">接近不转 · 方向示意</div>
+    </div>
   </div>
-  <div class="recording-speedometer-reading"><strong id="spin-recording-speed-value">0.0</strong><span>m/s</span></div>
-  <div id="spin-recording-speed-kmh" class="recording-speedometer-sub">0.0 km/h</div>
-  <div class="recording-speedometer-note">物理回放瞬时值 · 0–10 m/s</div>
+  <div class="recording-speedometer-note">直线项＝起点至理论目标点的平均值 · 飞行项＝当前物理瞬时值 · 转速项＝带符号仿真值</div>
 </div>
 <div id="spin-recording-event" class="recording-event" aria-live="polite"></div>
 <div id="spin-recording-caption" class="recording-caption" aria-live="polite"><span class="caption-label">乒乓球旋转 · 这一帧看什么</span><span id="spin-recording-caption-text"></span></div>

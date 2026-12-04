@@ -6,7 +6,7 @@ import { initBallVisuals } from './scene/ballVisuals';
 import { loadSceneStls } from './scene/stlLoader';
 import { initWindowManager } from './ui/windowManager';
 import { init as initPhysics, getBalls, removeBall, step as physicsStep, syncMeshes, getBallCount, type RapierBall } from './physics';
-import { SHOT_PRESETS, sampleSpinTrajectory, type SpinReversalResult } from './serveMachine';
+import { SHOT_PRESETS, sampleSpinTrajectory, topSpinRpmFromAngularZ, type SpinReversalResult } from './serveMachine';
 import { initReceiveStance } from './features/receiveStance';
 import { initMachineUi, type MachineUiApi } from './features/machineUi';
 import { initTrackingReplay, type TrackingReplayApi } from './features/trackingReplay';
@@ -205,6 +205,7 @@ const recordingFirstBounceFocusHoldSeconds = 1.80;
 // m/s keeps the short-serve range legible without implying a universal speed
 // limit for every shot in the simulator.
 const recordingSpeedometerMaxMps = 10;
+const recordingSpinometerMaxRpm = 6000;
 type RecordingContactSlowPhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'
@@ -314,12 +315,16 @@ async function startRecordingSpinCycle(): Promise<void> {
   }
 }
 
-function recordingReplayResultForClock(): SpinReversalResult | null {
+function recordingReplayBallForClock(): RapierBall | null {
   const focusColor = recordingFocusColor();
   const focusBall = getBalls().find(ball => ball.recordingColor === focusColor && ball.recordingReplayResult);
-  return focusBall?.recordingReplayResult
-    ?? getBalls().find(ball => ball.recordingReplayResult)?.recordingReplayResult
+  return focusBall
+    ?? getBalls().find(ball => ball.recordingReplayResult)
     ?? null;
+}
+
+function recordingReplayResultForClock(): SpinReversalResult | null {
+  return recordingReplayBallForClock()?.recordingReplayResult ?? null;
 }
 
 function recordingReplayImpactTimesSeconds(result: SpinReversalResult | null): number[] {
@@ -628,24 +633,79 @@ function updateRecordingCameraFocus(): void {
 
 function updateRecordingSpeedometer(): void {
   if (recordingMode !== 'spin-reversal') return;
-  const speedValue = document.getElementById('spin-recording-speed-value');
-  const speedKmh = document.getElementById('spin-recording-speed-kmh');
-  const fill = document.getElementById('spin-recording-speedometer-fill');
-  const needle = document.getElementById('spin-recording-speedometer-needle');
-  if (!speedValue || !speedKmh || !fill || !needle) return;
+  const directValue = document.getElementById('spin-recording-direct-speed-value');
+  const directSub = document.getElementById('spin-recording-direct-speed-sub');
+  const directFill = document.getElementById('spin-recording-direct-speed-fill');
+  const directNeedle = document.getElementById('spin-recording-direct-speed-needle');
+  const flightValue = document.getElementById('spin-recording-flight-speed-value');
+  const flightSub = document.getElementById('spin-recording-flight-speed-sub');
+  const flightFill = document.getElementById('spin-recording-flight-speed-fill');
+  const flightNeedle = document.getElementById('spin-recording-flight-speed-needle');
+  const rpmValue = document.getElementById('spin-recording-rpm-value');
+  const rpmSense = document.getElementById('spin-recording-rpm-sense');
+  const spinOrbit = document.getElementById('spin-recording-spin-orbit');
+  if (!directValue || !directSub || !directFill || !directNeedle || !flightValue || !flightSub ||
+    !flightFill || !flightNeedle || !rpmValue || !rpmSense || !spinOrbit) return;
 
-  const result = recordingReplayResultForClock();
+  const ball = recordingReplayBallForClock();
+  const result = ball?.recordingReplayResult ?? null;
   const sample = result
     ? sampleSpinTrajectory(result, recordingReplayPhysicalTimeSeconds * 1000)
     : null;
   const speedMps = recordingPreLaunchRemaining > 0 || !sample
     ? 0
     : Math.hypot(sample.linearVelocity.x, sample.linearVelocity.y, sample.linearVelocity.z);
-  const progress = Math.max(0, Math.min(1, speedMps / recordingSpeedometerMaxMps));
-  fill.style.strokeDashoffset = String((1 - progress) * 100);
-  needle.setAttribute('transform', `rotate(${progress * 180 - 90} 80 82)`);
-  speedValue.textContent = speedMps.toFixed(1);
-  speedKmh.textContent = `${(speedMps * 3.6).toFixed(1)} km/h`;
+  const flightProgress = Math.max(0, Math.min(1, speedMps / recordingSpeedometerMaxMps));
+  flightFill.style.strokeDashoffset = String((1 - flightProgress) * 100);
+  flightNeedle.setAttribute('transform', `rotate(${flightProgress * 180 - 90} 80 82)`);
+  flightValue.textContent = speedMps.toFixed(1);
+  flightSub.textContent = `${(speedMps * 3.6).toFixed(1)} km/h · 瞬时`;
+
+  let directDistanceM = 0;
+  let directSpeedMps = 0;
+  if (result && ball?.recordingTargetMm) {
+    const origin = result.points[0];
+    const target = ball.recordingTargetMm;
+    directDistanceM = Math.hypot(
+      (target.x - origin.xMm) / 1000,
+      (target.y - origin.yMm) / 1000,
+      (target.z - origin.zMm) / 1000,
+    );
+    const targetPoint = result.points.reduce((closest, point) => {
+      const closestDistance = Math.hypot(
+        closest.xMm - target.x,
+        closest.yMm - target.y,
+        closest.zMm - target.z,
+      );
+      const pointDistance = Math.hypot(
+        point.xMm - target.x,
+        point.yMm - target.y,
+        point.zMm - target.z,
+      );
+      return pointDistance < closestDistance ? point : closest;
+    }, result.points[0]);
+    const targetTimeSeconds = targetPoint.timeMs / 1000;
+    directSpeedMps = targetTimeSeconds > 1e-6 ? directDistanceM / targetTimeSeconds : 0;
+  }
+  if (recordingPreLaunchRemaining > 0) directSpeedMps = 0;
+  const directProgress = Math.max(0, Math.min(1, directSpeedMps / recordingSpeedometerMaxMps));
+  directFill.style.strokeDashoffset = String((1 - directProgress) * 100);
+  directNeedle.setAttribute('transform', `rotate(${directProgress * 180 - 90} 80 82)`);
+  directValue.textContent = directSpeedMps.toFixed(1);
+  directSub.textContent = `${directDistanceM.toFixed(2)} m · 平均`;
+
+  const topSpinRpm = sample && recordingPreLaunchRemaining <= 0
+    ? topSpinRpmFromAngularZ(sample.angularVelocity.z)
+    : 0;
+  const signedRpm = Math.round(topSpinRpm);
+  rpmValue.textContent = signedRpm > 0 ? `+${signedRpm}` : String(signedRpm);
+  const neutralSpin = Math.abs(topSpinRpm) <= 25;
+  rpmSense.textContent = neutralSpin ? '接近不转 · 方向示意' : `${topSpinRpm > 0 ? '上旋' : '下旋'} · 方向示意`;
+  const spinProgress = Math.max(0, Math.min(1, Math.abs(topSpinRpm) / recordingSpinometerMaxRpm));
+  spinOrbit.classList.toggle('reverse', topSpinRpm < -25);
+  spinOrbit.classList.toggle('neutral', neutralSpin);
+  spinOrbit.style.opacity = neutralSpin ? '0.38' : String(0.45 + spinProgress * 0.55);
+  spinOrbit.style.animationDuration = `${Math.max(0.72, 2.4 - spinProgress * 1.45).toFixed(2)}s`;
 }
 
 function updateRecordingCaption(): void {

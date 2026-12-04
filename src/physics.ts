@@ -65,6 +65,8 @@ export interface RapierBall {
   recordingHoldAngularVelocity?: { x: number; y: number; z: number };
   /** Recording-only colour used for contact cues; physics never reads it. */
   recordingColor?: number;
+  /** Recording-only theoretical target used by the direct-line speed readout. */
+  recordingTargetMm?: { x: number; y: number; z: number };
   /**
    * Deterministic recording source. When present, the recording renderer
    * samples this pre-integrated trajectory instead of advancing Rapier on a

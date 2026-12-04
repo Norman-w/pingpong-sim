@@ -527,6 +527,17 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
       ball.recordingReplayResult = launch.result;
       ball.tableImpactHistory = launch.result.impacts;
       ball.recordingMaxImpacts = 2;
+      const intendedTarget = solution.quality?.intendedTargetMm;
+      ball.recordingTargetMm = intendedTarget
+        ? {
+          x: intendedTarget.x,
+          y: solution.targetMm.y,
+          z: intendedTarget.z + launch.zOffsetMm,
+        }
+        : {
+          ...solution.targetMm,
+          z: solution.targetMm.z + launch.zOffsetMm,
+        };
       ball.recordingHoldAt = undefined;
       ball.recordingSettling = false;
       ball.recordingSettleEndAt = undefined;
