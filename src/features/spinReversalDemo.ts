@@ -226,11 +226,22 @@ export function spinOverlayStatus(run: SpinReversalRun): string {
   return `蓝球：标准条件·下旋减弱；红球：${comparisonOutcome}。`;
 }
 
-export function buildSpinTrajectoryLines(run: SpinReversalRun, recording = false): THREE.Line[] {
-  const lines: Array<[SpinReversalResult, number]> = [
-    [recording ? run.recordingStandard : run.standard, 0x54d6ff],
-    [recording ? run.recordingComparison : run.comparison, 0xff5d73],
-  ];
+export function buildSpinTrajectoryLines(
+  run: SpinReversalRun,
+  recording = false,
+  singleBall?: { track: 'standard' | 'comparison'; color: number },
+): THREE.Line[] {
+  const lines: Array<[SpinReversalResult, number]> = singleBall
+    ? [[
+      singleBall.track === 'comparison'
+        ? recording ? run.recordingComparison : run.comparison
+        : recording ? run.recordingStandard : run.standard,
+      singleBall.color,
+    ]]
+    : [
+      [recording ? run.recordingStandard : run.standard, 0x54d6ff],
+      [recording ? run.recordingComparison : run.comparison, 0xff5d73],
+    ];
   return lines.map(([result, color]) => {
     const sourcePoints = recording ? recordingEditorialPoints(result) : result.points;
     const points = sourcePoints.map(point => new THREE.Vector3(

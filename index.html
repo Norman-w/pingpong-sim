@@ -160,6 +160,14 @@
   .spin-definition { margin-top:7px; padding:7px 8px; border-left:2px solid #54d6ff; border-radius:5px; background:rgba(84,214,255,.07); color:#b9c7dc; line-height:1.5; }
   .spin-caveat { color:#e8ce87; }
   .recording-overlay { position:fixed; top:24px; left:50%; z-index:8; display:none; width:min(1120px,calc(100vw - 40px)); transform:translateX(-50%); padding:14px 24px 16px; border:1px solid rgba(255,255,255,.24); border-radius:12px; background:rgba(12,16,33,.84); backdrop-filter:blur(10px); color:#f4f7ff; text-align:center; pointer-events:none; text-shadow:0 1px 3px rgba(0,0,0,.7); transition:opacity .34s ease,transform .34s ease; }
+  .recording-transition { position:fixed; inset:0; z-index:12; display:none; align-items:center; justify-content:center; overflow:hidden; background:rgba(5,8,18,.52); pointer-events:none; opacity:0; }
+  .recording-transition.visible { display:flex; opacity:1; }
+  .recording-transition-card { width:min(620px,calc(100vw - 72px)); padding:28px 34px 30px; border:1px solid rgba(255,209,102,.58); border-radius:18px; background:linear-gradient(120deg,rgba(14,23,46,.97),rgba(29,18,41,.96)); box-shadow:0 22px 60px rgba(0,0,0,.44),0 0 0 1px rgba(255,255,255,.08) inset; color:#f5f8ff; text-align:left; transform:translateX(110vw); }
+  .recording-transition.visible .recording-transition-card { animation:recording-transition-slide .82s cubic-bezier(.22,.8,.25,1) both; }
+  .recording-transition-card span { display:block; color:#ffd166; font:800 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.18em; }
+  .recording-transition-card strong { display:block; margin-top:8px; color:#fff8d6; font-size:clamp(28px,4vw,48px); line-height:1.08; }
+  .recording-transition-card small { display:block; margin-top:10px; color:#b9d4e8; font-size:clamp(13px,1.6vw,18px); line-height:1.45; }
+  @keyframes recording-transition-slide { from { transform:translateX(110vw); opacity:.2; } to { transform:translateX(0); opacity:1; } }
   .recording-overlay.visible { display:block; }
   .recording-overlay.title-faded { opacity:0; transform:translate(-50%,-10px); }
   body.recording-mode .ui-dock { display:none; }
@@ -311,6 +319,13 @@
   <div id="spin-recording-chapter" class="chapter">开场 · 球拍摩擦球的中下部</div>
   <h1>一个球，可以既是“下旋”又是“上旋”吗？</h1>
   <p id="spin-recording-status">先看这个球：发球时，球拍摩擦球的中下部，给它带来下旋。</p>
+</div>
+<div id="spin-recording-transition" class="recording-transition" aria-live="polite">
+  <div class="recording-transition-card">
+    <span>第二段 · 参数调整</span>
+    <strong>做一点调整</strong>
+    <small>弧线和速度尽量一致，只把初始下旋调小</small>
+  </div>
 </div>
 <div id="spin-recording-metric-card" class="recording-metric-card" aria-live="polite"></div>
 <div id="spin-recording-event" class="recording-event" aria-live="polite"></div>

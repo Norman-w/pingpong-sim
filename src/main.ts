@@ -22,6 +22,11 @@ import {
 import { initRecordingEffects, type RecordingEffectsApi } from './features/recordingEffects';
 import { recordingEditorialEndMs } from './features/spinReversalDemo';
 import { initRecordingSpeedometer } from './ui/recordingSpeedometer';
+import {
+  RECORDING_BALL_COLORS,
+  recordingBallColorFromQuery,
+  recordingBallLabel as recordingPaletteBallLabel,
+} from './features/recordingPalette';
 
 //#endregion
 
@@ -166,16 +171,23 @@ topicDemoApi = initTopicDemo({
   syncWindowIndicators,
 });
 
-const recordingMode = new URLSearchParams(window.location.search).get('recording');
-const requestedSpinMode = new URLSearchParams(window.location.search).get('mode');
-const requestedRecordingFps = Number(new URLSearchParams(window.location.search).get('recordingFps'));
-const requestedRecordingDuration = Number(new URLSearchParams(window.location.search).get('recordingDuration'));
-const requestedRecordingShot = new URLSearchParams(window.location.search).get('recordingShot');
-const recordingCaptionsEnabled = new URLSearchParams(window.location.search).get('recordingCaptions') !== '0';
+const recordingParams = new URLSearchParams(window.location.search);
+const recordingMode = recordingParams.get('recording');
+const requestedSpinMode = recordingParams.get('mode');
+const requestedRecordingFps = Number(recordingParams.get('recordingFps'));
+const requestedRecordingDuration = Number(recordingParams.get('recordingDuration'));
+const requestedRecordingReplayDuration = Number(recordingParams.get('recordingReplayDuration'));
+const requestedRecordingShot = recordingParams.get('recordingShot');
+const requestedRecordingChapter = recordingParams.get('recordingChapter');
+const recordingCaptionsEnabled = recordingParams.get('recordingCaptions') !== '0';
+const recordingAdjustmentMode = recordingMode === 'spin-reversal' && requestedRecordingChapter === 'adjustment';
+const requestedRecordingBallColor = recordingBallColorFromQuery(recordingParams);
 // The normal-speed voice track is the timing master for the opening take.
 // These are the starts from the generated SRT; the canvas captions follow
 // them instead of shortening or time-stretching the audio to fit the picture.
-const recordingVoiceoverCueTimesSeconds = [1.68, 6.60, 10.16, 16.52, 24.16] as const;
+const recordingVoiceoverCueTimesSeconds = recordingAdjustmentMode
+  ? [1.80, 10.24, 16.92, 27.56, 31.20] as const
+  : [1.68, 6.60, 10.16, 16.52, 24.16] as const;
 // The external capture target is 60 fps by default. A capped elapsed step
 // keeps one long browser hitch from teleporting the ball across a whole
 // capture interval; the browser can hold the previous canvas frame instead.
@@ -185,7 +197,10 @@ const recordingCaptureFps = Number.isFinite(requestedRecordingFps) && requestedR
 const recordingCameraShot: RecordingCameraShot = requestedRecordingShot === 'contact' || requestedRecordingShot === 'force'
   ? requestedRecordingShot
   : 'overview';
-if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = recordingCameraShot;
+if (recordingMode === 'spin-reversal') {
+  document.body.dataset.recordingShot = recordingCameraShot;
+  document.body.dataset.recordingChapter = recordingAdjustmentMode ? 'adjustment' : 'first';
+}
 // The narration duration is the editorial clock. The physical trajectory is
 // sampled at one constant rate for the whole take; only the measured contact
 // instants insert a short hold. No section-specific speed multipliers are
@@ -193,6 +208,12 @@ if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = rec
 const recordingTargetDurationSeconds = Number.isFinite(requestedRecordingDuration) && requestedRecordingDuration > 1
   ? requestedRecordingDuration
   : 29.389;
+// The adjustment take contains a longer voice track, but its physical motion
+// keeps the same editorial sampling rate as the opening take. The remainder
+// after the trajectory is intentionally left available for a later chapter.
+const recordingReplayTargetDurationSeconds = Number.isFinite(requestedRecordingReplayDuration) && requestedRecordingReplayDuration > 1
+  ? requestedRecordingReplayDuration
+  : recordingAdjustmentMode ? 38.389 : recordingTargetDurationSeconds;
 const recordingImpactPauseSeconds = recordingCameraShot === 'force'
   ? 7.80
   : 0.72;
@@ -214,8 +235,8 @@ const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode 
   ? requestedSpinMode
   : 'reversal';
 const recordingSingleBall = recordingMode === 'spin-reversal'
-  && new URLSearchParams(window.location.search).get('recordingBallMode') === 'single';
-const RECORDING_SINGLE_BALL_COLOR = 0xffdf32;
+  && recordingParams.get('recordingBallMode') === 'single';
+const RECORDING_SINGLE_BALL_COLOR = RECORDING_BALL_COLORS[requestedRecordingBallColor];
 
 function recordingFocusColor(): number {
   if (recordingSingleBall) return RECORDING_SINGLE_BALL_COLOR;
@@ -223,7 +244,7 @@ function recordingFocusColor(): number {
 }
 
 function recordingBallLabel(color?: number): string {
-  if (recordingSingleBall && color === RECORDING_SINGLE_BALL_COLOR) return '黄白球';
+  if (recordingSingleBall && color === RECORDING_SINGLE_BALL_COLOR) return recordingPaletteBallLabel(requestedRecordingBallColor);
   if (color === 0x54d6ff) return '蓝球';
   if (color === 0xff5d73) return '红球';
   return '球';
@@ -261,7 +282,7 @@ const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
 // Give the opening frame a real preparation beat.  The source take must show
 // the ball at its launch point before the flight begins; otherwise the first
 // visible frame reads like a crop from the middle of a rally.
-const recordingPreLaunchHoldSeconds = 0.60;
+const recordingPreLaunchHoldSeconds = recordingAdjustmentMode ? 9.60 : 0.60;
 let recordingCycleElapsed = 0;
 let recordingLaunchPending = false;
 let recordingPreLaunchRemaining = 0;
@@ -345,7 +366,7 @@ function recordingReplayRateAt(physicalTimeSeconds: number): number {
     const contactHoldSeconds = recordingReplayImpactTimesSeconds(result).length * recordingImpactPauseSeconds;
     const movingDurationSeconds = Math.max(
       0.1,
-      recordingTargetDurationSeconds - recordingPreLaunchHoldSeconds - contactHoldSeconds,
+      recordingReplayTargetDurationSeconds - recordingPreLaunchHoldSeconds - contactHoldSeconds,
     );
     recordingReplayUniformScale = Math.max(0.001, physicalDurationSeconds / movingDurationSeconds);
   }
@@ -678,6 +699,12 @@ function updateRecordingSpeedometer(): void {
     : sample && recordingPreLaunchRemaining <= 0
     ? topSpinRpmFromAngularZ(sample.angularVelocity.z)
     : 0;
+  const adjustmentCountdownStartSeconds = 1.80;
+  const adjustmentCountdownEndSeconds = 9.60;
+  const focusProgress = recordingAdjustmentMode
+    ? (recordingCycleElapsed - adjustmentCountdownStartSeconds) / (adjustmentCountdownEndSeconds - adjustmentCountdownStartSeconds)
+    : -1;
+  const comparisonInitialRpm = result?.impacts[0]?.beforeTopSpinRpm ?? -1425.6;
   recordingSpeedometer.update({
     directSpeedMps,
     directDistanceM,
@@ -689,6 +716,14 @@ function updateRecordingSpeedometer(): void {
         beforeRpm: activeImpact.beforeTopSpinRpm,
         afterRpm: activeImpact.afterTopSpinRpm,
         contactSpeedMps: Math.hypot(activeImpact.contactVx, activeImpact.contactVz),
+      }
+      : null,
+    focus: focusProgress >= 0 && focusProgress <= 1
+      ? {
+        fromRpm: -2304,
+        toRpm: comparisonInitialRpm,
+        progress: smoothstep01(focusProgress),
+        remainingSeconds: Math.max(0, adjustmentCountdownEndSeconds - recordingCycleElapsed),
       }
       : null,
   });
@@ -714,24 +749,40 @@ function updateRecordingCaption(): void {
     caption.classList.remove('visible');
     return;
   }
-  // The first-part take is also the future voiceover timing reference. Keep
-  // five readable cards aligned to the spoken sentences instead of exposing
-  // every internal camera, slow-motion and impact state as a new subtitle.
   const [secondCue, thirdCue, fourthCue, fifthCue, sixthCue] = recordingVoiceoverCueTimesSeconds;
-  const text = recordingCycleElapsed < secondCue
-    ? '先看这个球。'
-    : recordingCycleElapsed < thirdCue
-      ? '发球时，球拍摩擦球的中下部，给它带来下旋。'
-      : recordingCycleElapsed < fourthCue
-        ? '第一次落台以后，球还是下旋。'
-        : recordingCycleElapsed < fifthCue
-          ? '接着看第二跳，也就是球落到对方台面上以后弹起的这一跳。'
-          : recordingCycleElapsed < sixthCue
-            ? '第二跳弹起以后，球仍是下旋，只不过下旋的转速比之前低一些。'
-            : '相信看到这里，有些聪明的球友已经猜到这个视频标题的含义了。';
+  const text = recordingAdjustmentMode
+    ? recordingCycleElapsed < secondCue
+      ? '做一点调整。'
+      : recordingCycleElapsed < thirdCue
+        ? '下面这个黄球，弧线和速度尽量跟刚才的红球保持一致，我们主要把下旋调小。'
+        : recordingCycleElapsed < fourthCue
+          ? '经过第一次落台、第二次落台时的摩擦，球自身的转速会逐渐接近零。'
+          : recordingCycleElapsed < fifthCue
+            ? '学过初中物理的球友应该都知道，每次落台时，球的切向运动和接触点的相对滑动都会被台面摩擦重新分配；'
+            : recordingCycleElapsed < sixthCue
+              ? '空气阻力还会让旋转继续衰减。'
+              : '球的重量几乎不变，所以摩擦效果差多少，更多取决于球和台面的新旧、清洁程度以及有效接触状态。'
+    : recordingCycleElapsed < secondCue
+      ? '先看这个球。'
+      : recordingCycleElapsed < thirdCue
+        ? '发球时，球拍摩擦球的中下部，给它带来下旋。'
+        : recordingCycleElapsed < fourthCue
+          ? '第一次落台以后，球还是下旋。'
+          : recordingCycleElapsed < fifthCue
+            ? '接着看第二跳，也就是球落到对方台面上以后弹起的这一跳。'
+            : recordingCycleElapsed < sixthCue
+              ? '第二跳弹起以后，球仍是下旋，只不过下旋的转速比之前低一些。'
+              : '相信看到这里，有些聪明的球友已经猜到这个视频标题的含义了。';
   textEl.textContent = text;
   caption.style.borderBottomColor = '#ffffff';
   caption.classList.add('visible');
+}
+
+function updateRecordingTransition(): void {
+  const transition = document.getElementById('spin-recording-transition');
+  if (!transition) return;
+  const visible = recordingAdjustmentMode && recordingCycleElapsed < 1.35;
+  transition.classList.toggle('visible', visible);
 }
 
 setResetMachineOnClear(() => {
@@ -830,6 +881,7 @@ function animate(): void {
   trackingReplayApi.updateReplay(elapsedSeconds);
   updateRecordingCameraFocus();
   recordingCamera?.update(elapsedSeconds);
+  updateRecordingTransition();
   updateRecordingChapter();
   updateRecordingSpeedometer();
   updateRecordingCaption();

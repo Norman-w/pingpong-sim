@@ -10,7 +10,9 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 // The second contact is deliberately given a long, calm travel section in
 // the recording take.  The camera therefore holds the useful 3D view instead
 // of resetting while the source animation is still crossing the table.
-export const RECORDING_CAMERA_CYCLE_SECONDS = 36;
+// Long enough for the 42 s adjustment voice track to finish without a
+// camera-cycle reset in the tail that is reserved for later visuals.
+export const RECORDING_CAMERA_CYCLE_SECONDS = 48;
 export type RecordingCameraShot = 'overview' | 'contact' | 'force';
 export type RecordingCameraPhase = 'establish' | 'approach' | 'contact' | 'hold';
 interface RecordingCameraKeyframe {
@@ -27,7 +29,7 @@ const OVERVIEW_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
   // The camera then holds this readable 3D contact view while the ball is
   // slowed at the table instead of drifting through the collision.
   { time: 1.35, position: [2850, 1450, 800], target: [1700, 700, -762.5], fov: 46 },
-  { time: 36, position: [2850, 1450, 800], target: [1700, 700, -762.5], fov: 46 },
+  { time: 48, position: [2850, 1450, 800], target: [1700, 700, -762.5], fov: 46 },
 ];
 
 // The opening contact take establishes the whole table first, then makes one
@@ -43,7 +45,7 @@ const CONTACT_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
   // opponent's half. Standard lane resolves to roughly [1650,1200,700] →
   // [1700,820,-943] in world coordinates.
   { time: 3.60, position: [1650, 1200, 1062], target: [1700, 820, -581], fov: 34 },
-  { time: 36, position: [1650, 1200, 1062], target: [1700, 820, -581], fov: 34 },
+  { time: 48, position: [1650, 1200, 1062], target: [1700, 820, -581], fov: 34 },
 ];
 
 const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
@@ -52,7 +54,7 @@ const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
   // to read while the physical state is held at the measured impact.
   { time: 0, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
   { time: 1.6, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
-  { time: 36, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
+  { time: 48, position: [1200, 900, 50], target: [742, 760, -775], fov: 30 },
 ];
 
 function keyframesForShot(shot: RecordingCameraShot): readonly RecordingCameraKeyframe[] {

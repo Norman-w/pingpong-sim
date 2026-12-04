@@ -13,6 +13,14 @@ export interface RecordingSpeedometerSnapshot {
   flightSpeedMps: number;
   rpm: number;
   impact?: RecordingSpeedometerImpact | null;
+  focus?: RecordingSpeedometerFocus | null;
+}
+
+export interface RecordingSpeedometerFocus {
+  fromRpm: number;
+  toRpm: number;
+  progress: number;
+  remainingSeconds?: number;
 }
 
 export interface RecordingSpeedometerOptions {
@@ -28,6 +36,11 @@ export interface RecordingSpeedometerApi {
 
 const SPEEDOMETER_MARKUP = `
   <div class="recording-speedometer-head"><span>三项运动读数</span><span class="recording-speedometer-live">PHYSICS</span></div>
+  <div data-speedometer-focus class="recording-speedometer-focus">
+    <span class="recording-speedometer-focus-kicker">初始下旋调整</span>
+    <strong data-speedometer-focus-value>−2304</strong>
+    <small data-speedometer-focus-sub>目标：第二跳接近不转</small>
+  </div>
   <div class="recording-speedometer-grid">
     <div class="recording-speed-cell direct">
       <div class="recording-speed-cell-label">起点 → 目标<small>直线平均</small></div>
@@ -110,9 +123,13 @@ export function initRecordingSpeedometer(
   const rpmTransition = element.querySelector<HTMLElement>('[data-speedometer-rpm-transition]');
   const spinOrbit = element.querySelector<HTMLElement>('[data-speedometer-spin-orbit]');
   const rpmCell = element.querySelector<HTMLElement>('.recording-speed-cell.spin');
+  const focus = element.querySelector<HTMLElement>('[data-speedometer-focus]');
+  const focusValue = element.querySelector<HTMLElement>('[data-speedometer-focus-value]');
+  const focusSub = element.querySelector<HTMLElement>('[data-speedometer-focus-sub]');
 
   if (!directFill || !directNeedle || !directValue || !directSub || !flightFill || !flightNeedle ||
-    !flightValue || !flightSub || !rpmValue || !rpmSense || !rpmTransition || !spinOrbit || !rpmCell) {
+    !flightValue || !flightSub || !rpmValue || !rpmSense || !rpmTransition || !spinOrbit || !rpmCell ||
+    !focus || !focusValue || !focusSub) {
     throw new Error('录屏速度表组件结构不完整');
   }
 
@@ -123,6 +140,7 @@ export function initRecordingSpeedometer(
       flightSpeedMps: 0,
       rpm: 0,
       impact: null,
+      focus: null,
     });
   };
 
@@ -136,6 +154,18 @@ export function initRecordingSpeedometer(
     flightSub.textContent = `${(snapshot.flightSpeedMps * 3.6).toFixed(1)} km/h · 瞬时`;
 
     const impact = snapshot.impact ?? null;
+    const focusSnapshot = snapshot.focus ?? null;
+    element.classList.toggle('focus-zoom', Boolean(focusSnapshot));
+    focus.classList.toggle('visible', Boolean(focusSnapshot));
+    if (focusSnapshot) {
+      const progress = clampProgress(focusSnapshot.progress);
+      const focusRpm = focusSnapshot.fromRpm + (focusSnapshot.toRpm - focusSnapshot.fromRpm) * progress;
+      focusValue.textContent = formatSignedRpm(focusRpm);
+      const countdown = focusSnapshot.remainingSeconds === undefined
+        ? ''
+        : ` · ${focusSnapshot.remainingSeconds.toFixed(1)}s`;
+      focusSub.textContent = `目标 ${formatSignedRpm(focusSnapshot.toRpm)} RPM · 第二跳接近不转${countdown}`;
+    }
     const rpm = impact?.afterRpm ?? snapshot.rpm;
     const signedRpm = formatSignedRpm(rpm);
     const neutralSpin = Math.abs(rpm) <= 25;
