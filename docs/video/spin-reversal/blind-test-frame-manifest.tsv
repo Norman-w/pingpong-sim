@@ -1,8 +1,0 @@
-condition	source_file	fps	window	frames	purpose	evidence_file
-标准	working/v61-source/standard-overview.mp4	60	0.050–0.450 s	3–27	第一跳接触连续帧	source-standard-contact-sequence-readable.jpg
-标准	working/v61-source/standard-overview.mp4	60	4.200–4.600 s	252–276	第二跳接触连续帧	source-standard-contact-sequence-readable.jpg
-临界	working/v61-source/critical-overview.mp4	60	0.050–0.450 s	3–27	第一跳接触连续帧	source-critical-contact-sequence-readable.jpg
-临界	working/v61-source/critical-overview.mp4	60	4.200–4.600 s	252–276	第二跳接触连续帧	source-critical-contact-sequence-readable.jpg
-过零	working/v61-source/reversal-overview.mp4	60	0.050–0.450 s	3–27	第一跳接触连续帧	source-reversal-contact-sequence-readable.jpg
-过零	working/v61-source/reversal-overview.mp4	60	4.200–4.600 s	252–276	第二跳接触连续帧	source-reversal-contact-sequence-readable.jpg
-母版	v64-tech-data-card.mp4	30	0.000–87.733 s	0–2631	最终文件级范围；尚未完成源端事件到成片时间轴映射	不以静帧替代
