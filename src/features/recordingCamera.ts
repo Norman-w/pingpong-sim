@@ -30,16 +30,20 @@ const OVERVIEW_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
   { time: 20, position: [2850, 1450, 800], target: [1700, 700, -762.5], fov: 46 },
 ];
 
-// The opening contact take is a stable proof shot: both table halves stay
-// visible while the measured impact events and trajectories carry the action.
-// Force inserts may still use the measured focus point supplied by main.ts.
+// The opening contact take establishes the whole table first, then makes one
+// slow, eased push toward the opponent-side second bounce. The base z values
+// are shifted to the selected lane by anchorOffset below.
 const CONTACT_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
-  // One calm 3-D side view keeps the server-side first bounce, net crossing
-  // and opponent-side second bounce in the same frame. The base z values are
-  // shifted to the selected lane by anchorOffset below: standard is roughly
-  // [1600,1250,700] → [1280,870,-1060] in world coordinates.
-  { time: 0, position: [1600, 1250, 1062], target: [1280, 870, -698], fov: 40 },
-  { time: 20, position: [1600, 1250, 1062], target: [1280, 870, -698], fov: 40 },
+  // Wide establishing pose: the first landing, net crossing and both arcs
+  // are visible before the camera commits to the second landing.
+  { time: 0, position: [3200, 1800, 1450], target: [1340, 700, -581], fov: 46 },
+  { time: 1.10, position: [3200, 1800, 1450], target: [1340, 700, -581], fov: 46 },
+  // At the measured second contact (about 4.0 s into the source take), the
+  // ball and blue contact ring are large while the net still identifies the
+  // opponent's half. Standard lane resolves to roughly [1650,1200,700] →
+  // [1700,820,-943] in world coordinates.
+  { time: 3.60, position: [1650, 1200, 1062], target: [1700, 820, -581], fov: 34 },
+  { time: 20, position: [1650, 1200, 1062], target: [1700, 820, -581], fov: 34 },
 ];
 
 const FORCE_CAMERA_KEYFRAMES: readonly RecordingCameraKeyframe[] = [
@@ -149,14 +153,17 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
     }
     const span = Math.max(0.001, to.time - from.time);
     const progress = THREE.MathUtils.clamp((time - from.time) / span, 0, 1);
+    const poseProgress = shot === 'contact'
+      ? THREE.MathUtils.smoothstep(progress, 0, 1)
+      : progress;
     fromPositionScratch.fromArray(from.position);
     toPositionScratch.fromArray(to.position);
     fromTargetScratch.fromArray(from.target);
     toTargetScratch.fromArray(to.target);
-    deps.camera.position.lerpVectors(fromPositionScratch, toPositionScratch, progress).add(anchorOffset);
-    deps.controls.target.lerpVectors(fromTargetScratch, toTargetScratch, progress).add(anchorOffset);
+    deps.camera.position.lerpVectors(fromPositionScratch, toPositionScratch, poseProgress).add(anchorOffset);
+    deps.controls.target.lerpVectors(fromTargetScratch, toTargetScratch, poseProgress).add(anchorOffset);
     deps.camera.lookAt(deps.controls.target);
-    const fov = THREE.MathUtils.lerp(from.fov, to.fov, progress);
+    const fov = THREE.MathUtils.lerp(from.fov, to.fov, poseProgress);
     if (fov !== appliedFov) {
       deps.camera.fov = fov;
       deps.camera.updateProjectionMatrix();
