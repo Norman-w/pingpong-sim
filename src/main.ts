@@ -366,7 +366,7 @@ function secondsToProjectedNextContactAfterBounce(ball: RapierBall): number | nu
 
 function startContactSlowMotionIfNeeded(): void {
   if (recordingMode !== 'spin-reversal' || recordingContactSlowPhase !== 'idle') return;
-  const focusColor = recordingSpinMode === 'standard' ? 0x54d6ff : 0xff5d73;
+  const focusColor = recordingFocusColor();
   const allBalls = getBalls();
   const focusBalls = allBalls.filter(ball => ball.recordingColor === focusColor);
   for (const ball of (focusBalls.length > 0 ? focusBalls : allBalls)) {
@@ -523,6 +523,27 @@ function updateRecordingFocusVisuals(): void {
 function disposeRecordingBallMaterial(ball: RapierBall): void {
   if (Array.isArray(ball.mesh.material) || ball.mesh.material === ballMaterial) return;
   ball.mesh.material.dispose();
+}
+
+function advanceRecordingRotationDuringPause(deltaSeconds: number): void {
+  if (deltaSeconds <= 0) return;
+  for (const ball of getBalls()) {
+    if (ball.recordingColor === undefined || ball.tableImpacts <= 0) continue;
+    const angularVelocity = ball.body.angvel();
+    const speed = Math.hypot(angularVelocity.x, angularVelocity.y, angularVelocity.z);
+    if (speed <= 1e-6) continue;
+    const current = ball.body.rotation();
+    const orientation = new THREE.Quaternion(current.x, current.y, current.z, current.w);
+    const step = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(angularVelocity.x, angularVelocity.y, angularVelocity.z).normalize(),
+      speed * deltaSeconds,
+    );
+    // Rapier exposes angular velocity in world coordinates.  Premultiplying
+    // advances the visual seam even while the presentation clock pauses the
+    // translational physics at a table contact.
+    orientation.premultiply(step).normalize();
+    ball.body.setRotation({ x: orientation.x, y: orientation.y, z: orientation.z, w: orientation.w }, true);
+  }
 }
 
 function retireCompletedRecordingBalls(deltaSeconds: number): void {
@@ -893,6 +914,7 @@ function animate(): void {
   // frame that would make the outgoing arc jump.
   if (!impactPauseActive && !preLaunchActive) startRecordingBetweenBounceIfNeeded();
   const recordingScale = impactPauseActive || preLaunchActive ? 0 : recordingContactPhysicsScale();
+  if (impactPauseActive) advanceRecordingRotationDuringPause(elapsedSeconds);
   physicsStep(elapsedSeconds * recordingScale, {
     smoothRecording: recordingMode === 'spin-reversal',
   });
