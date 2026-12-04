@@ -631,45 +631,16 @@ function updateRecordingCaption(): void {
     caption.classList.remove('visible');
     return;
   }
-  let text = '同一张球台，只改变出手时的下旋大小。';
-  let accent = '#54d6ff';
-  if (recordingPreLaunchRemaining > 0) {
-    text = '准备发球：先看球从这里出手，再看它落台后的旋转。';
-    accent = '#ffffff';
-  } else if (recordingImpactPauseRemaining > 0) {
-    text = recordingCameraShot === 'force'
-      ? '先停在蹭台这一瞬间：接下来一次只看一个力。'
-      : recordingSingleBall
-        ? recordingFocusImpact >= 2
-          ? '第二跳以后，这个球还是下旋，只是转得更慢。'
-          : '第一跳：先看台面摩擦怎样削弱下旋。'
-      : recordingFocusImpact >= 2
-        ? recordingSpinMode === 'standard'
-          ? '第二跳之后，蓝球的下旋还在，只是明显减弱。'
-          : recordingSpinMode === 'critical'
-            ? '第二跳之后，红球先经过“接近不转”。'
-            : '第二跳之后，红球的转速越过零，方向变了。'
-        : '第一跳：台面对球的摩擦，先把下旋削弱。';
-    accent = recordingFocusImpact >= 2 && recordingSpinMode === 'reversal' ? '#ff5d73' : '#ffd166';
-  } else if (recordingContactSlowPhase !== 'idle') {
-    text = '慢下来，只为了看清球蹭到台面的那一下。';
-    accent = '#ffd166';
-  } else if (recordingBetweenBouncePhase !== 'idle') {
-    text = '两跳之间球路可以慢；转向只在蹭台那一刻发生。';
-    accent = '#9ceaff';
-  } else if (recordingCycleElapsed < 1.5) {
-    text = recordingCameraShot === 'force'
-      ? '停在蹭台这一刻：先看摩擦，再看台面托力。'
-      : recordingSingleBall
-        ? '黄白球：先看它发出去，再看两次落台后的旋转。'
-      : recordingSpinMode === 'standard'
-        ? '蓝球：正常摩擦，落台后下旋变小，但不会自己翻面。'
-        : recordingSpinMode === 'critical'
-          ? '红球：摩擦接近临界，第二跳后会贴近不转。'
-          : '红球：只把台面摩擦调高，看看第二跳会不会翻面。';
-  }
+  // The first-part take is also the future voiceover timing reference. Keep
+  // only three readable cards instead of exposing every internal camera,
+  // slow-motion and impact state as a new subtitle sentence.
+  const text = recordingCycleElapsed < 3.0
+    ? '先看这一个黄白相间的球，从发球点出手。'
+    : recordingCycleElapsed < 8.0
+      ? '第一次落台后，球还是下旋；接着看第二跳前，球面分区还在转。'
+      : '第二跳以后先停一下：这个球仍在自转，只是转得更慢。';
   textEl.textContent = text;
-  caption.style.borderBottomColor = accent;
+  caption.style.borderBottomColor = '#ffffff';
   caption.classList.add('visible');
 }
 
