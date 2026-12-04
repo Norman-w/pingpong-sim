@@ -201,6 +201,10 @@ const recordingBetweenBounceScale = 0.16;
 // Hold the first measured landing long enough to prove the first bounce, then
 // hand the camera to the recorded opponent-side landing.
 const recordingFirstBounceFocusHoldSeconds = 1.80;
+// The gauge is an editorial readout of the same physical replay sample. Ten
+// m/s keeps the short-serve range legible without implying a universal speed
+// limit for every shot in the simulator.
+const recordingSpeedometerMaxMps = 10;
 type RecordingContactSlowPhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 const recordingSpinMode = requestedSpinMode === 'standard' || requestedSpinMode === 'critical' || requestedSpinMode === 'reversal'
@@ -622,6 +626,28 @@ function updateRecordingCameraFocus(): void {
   }
 }
 
+function updateRecordingSpeedometer(): void {
+  if (recordingMode !== 'spin-reversal') return;
+  const speedValue = document.getElementById('spin-recording-speed-value');
+  const speedKmh = document.getElementById('spin-recording-speed-kmh');
+  const fill = document.getElementById('spin-recording-speedometer-fill');
+  const needle = document.getElementById('spin-recording-speedometer-needle');
+  if (!speedValue || !speedKmh || !fill || !needle) return;
+
+  const result = recordingReplayResultForClock();
+  const sample = result
+    ? sampleSpinTrajectory(result, recordingReplayPhysicalTimeSeconds * 1000)
+    : null;
+  const speedMps = recordingPreLaunchRemaining > 0 || !sample
+    ? 0
+    : Math.hypot(sample.linearVelocity.x, sample.linearVelocity.y, sample.linearVelocity.z);
+  const progress = Math.max(0, Math.min(1, speedMps / recordingSpeedometerMaxMps));
+  fill.style.strokeDashoffset = String((1 - progress) * 100);
+  needle.setAttribute('transform', `rotate(${progress * 180 - 90} 80 82)`);
+  speedValue.textContent = speedMps.toFixed(1);
+  speedKmh.textContent = `${(speedMps * 3.6).toFixed(1)} km/h`;
+}
+
 function updateRecordingCaption(): void {
   if (recordingMode !== 'spin-reversal') return;
   const caption = document.getElementById('spin-recording-caption');
@@ -741,6 +767,7 @@ function animate(): void {
   updateRecordingCameraFocus();
   recordingCamera?.update(elapsedSeconds);
   updateRecordingChapter();
+  updateRecordingSpeedometer();
   updateRecordingCaption();
 
   for (const ball of getBalls()) {
