@@ -11,6 +11,7 @@ import {
   type TableImpactProfile,
 } from './domain/tableImpact';
 import { aerodynamicForces } from './domain/aerodynamics';
+import type { SpinReversalResult } from './domain/spinReversal';
 
 // Rapier runs in coherent SI units. Rendering/STL data remains in millimetres.
 const MM_PER_M = 1000;
@@ -64,6 +65,12 @@ export interface RapierBall {
   recordingHoldAngularVelocity?: { x: number; y: number; z: number };
   /** Recording-only colour used for contact cues; physics never reads it. */
   recordingColor?: number;
+  /**
+   * Deterministic recording source. When present, the recording renderer
+   * samples this pre-integrated trajectory instead of advancing Rapier on a
+   * presentation-time-scaled clock.
+   */
+  recordingReplayResult?: SpinReversalResult;
 }
 
 const balls: RapierBall[] = [];
@@ -422,9 +429,10 @@ export function step(elapsedSeconds: number, options: PhysicsStepOptions = {}): 
   world.integrationParameters.dt = FIXED_DT;
 }
 
-export function syncMeshes(): void {
+export function syncMeshes(options: { interpolate?: boolean } = {}): void {
   if (!readyFlag) return;
-  const alpha = THREE.MathUtils.clamp(accumulator / FIXED_DT, 0, 1);
+  const interpolate = options.interpolate !== false;
+  const alpha = interpolate ? THREE.MathUtils.clamp(accumulator / FIXED_DT, 0, 1) : 1;
   for (const ball of balls) {
     const p = ball.body.translation();
     const r = ball.body.rotation();
@@ -436,8 +444,18 @@ export function syncMeshes(): void {
     }
     currentPositionScratch.set(p.x, p.y, p.z);
     currentQuaternionScratch.set(r.x, r.y, r.z, r.w);
-    interpolatedPositionScratch.lerpVectors(render.previousPosition, currentPositionScratch, alpha);
-    interpolatedQuaternionScratch.copy(render.previousQuaternion).slerp(currentQuaternionScratch, alpha);
+    if (interpolate) {
+      interpolatedPositionScratch.lerpVectors(render.previousPosition, currentPositionScratch, alpha);
+      interpolatedQuaternionScratch.copy(render.previousQuaternion).slerp(currentQuaternionScratch, alpha);
+    } else {
+      interpolatedPositionScratch.copy(currentPositionScratch);
+      interpolatedQuaternionScratch.copy(currentQuaternionScratch);
+      // A sampled recording frame is already the exact source pose. Keep the
+      // interpolation history aligned so switching back to the normal clock
+      // cannot blend from a stale pre-replay transform.
+      render.previousPosition.copy(currentPositionScratch);
+      render.previousQuaternion.copy(currentQuaternionScratch);
+    }
     ball.mesh.position.set(
       interpolatedPositionScratch.x * MM_PER_M,
       interpolatedPositionScratch.y * MM_PER_M,

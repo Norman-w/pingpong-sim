@@ -6,7 +6,7 @@ import { initBallVisuals } from './scene/ballVisuals';
 import { loadSceneStls } from './scene/stlLoader';
 import { initWindowManager } from './ui/windowManager';
 import { init as initPhysics, getBalls, removeBall, step as physicsStep, syncMeshes, getBallCount, type RapierBall } from './physics';
-import { SHOT_PRESETS } from './serveMachine';
+import { SHOT_PRESETS, sampleSpinTrajectory, type SpinReversalResult } from './serveMachine';
 import { initReceiveStance } from './features/receiveStance';
 import { initMachineUi, type MachineUiApi } from './features/machineUi';
 import { initTrackingReplay, type TrackingReplayApi } from './features/trackingReplay';
@@ -20,7 +20,6 @@ import {
   type RecordingCameraApi,
 } from './features/recordingCamera';
 import { initRecordingEffects, type RecordingEffectsApi } from './features/recordingEffects';
-import { TABLE_CONTACT_Y } from './domain/tableImpact';
 
 //#endregion
 
@@ -180,32 +179,15 @@ const recordingCameraShot: RecordingCameraShot = requestedRecordingShot === 'con
   ? requestedRecordingShot
   : 'overview';
 if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = recordingCameraShot;
-// Keep the measured collision and make the contact readable in the recording.
-// The resolver still receives the same physical velocities and applies the
-// same impulses; these scales only stretch presentation time for the take.
-// Keep the contact visibly slow without starving the fixed-step renderer.
-// At 0.02x Rapier advances only one fixed step every several captured
-// frames, which makes the ball appear to tick even though the camera is
-// recording at 60 fps.  0.06x is still a clear slow-motion view while the
-// interpolation window remains short enough to look continuous.
+// Presentation rates only choose how quickly the already-integrated physical
+// recording is sampled. They never change the collision solver's dt or alter
+// the saved angular velocity/orientation.
 const recordingContactSlowScale = 0.06;
-// Begin the presentation ramp shortly before the measured table crossing so
-// the ball reaches the very slow part at contact instead of jumping into it.
-// The short-serve launch starts close to the first landing. Keep the approach
-// itself in slow presentation time so the viewer gets a real falling arc
-// before the contact hold; the old 0.60 s pre-roll could enter the hold after
-// only a handful of captured frames and read as a floating ball.
+// Keep the approach readable before the deterministic contact window.
 const recordingApproachScale = 0.32;
-const recordingContactPreRollSeconds = 0.12;
-const recordingContactRampInSeconds = 0.60;
-const recordingContactHoldSeconds = 3.0;
-const recordingContactRampOutSeconds = 1.40;
-// A real contact frame is held for the force callout. This is presentation
-// timing only; the resolver and its measured impulses are unchanged.
-// Keep the named ball on the measured contact point for the whole force take.
-// The source clip is trimmed to 7.8 s after its first contact; releasing the
-// ball at 6.8 s made the last second show an empty table while the resultant
-// arrow was still being explained.
+// This is an editorial overlay duration only. The sampled physical clock
+// continues independently, so a force card can never make the ball spin at a
+// wall-clock rate.
 const recordingImpactPauseSeconds = recordingCameraShot === 'force'
   ? 7.80
   : recordingCameraShot === 'contact'
@@ -214,17 +196,10 @@ const recordingImpactPauseSeconds = recordingCameraShot === 'force'
     // unanswerable: the ball was visible, but it never appeared to rebound.
     ? 0.65
     : 1.20;
-// Between the first and second table contacts, keep a separate eased travel
-// phase. The collision model is unchanged; this only makes the measured arc
-// readable instead of letting the post-bounce flight flash past.
+// Between contacts, sample the same physical arc more slowly for readability.
 const recordingBetweenBounceScale = 0.16;
-const recordingBetweenBounceStartScale = 0.11;
-const recordingBetweenBounceRampInSeconds = 1.10;
-const recordingBetweenBounceRampOutSeconds = 1.80;
 // Hold the first measured landing long enough to prove the first bounce, then
-// hand the camera to the predicted opponent-side landing. Waiting 3.2 s kept
-// the second contact at the edge of the frame; 1.8 s leaves a calm, visible
-// travel section before the actual second impact.
+// hand the camera to the recorded opponent-side landing.
 const recordingFirstBounceFocusHoldSeconds = 1.80;
 type RecordingContactSlowPhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
 type RecordingBetweenBouncePhase = 'idle' | 'ramp-in' | 'hold' | 'ramp-out';
@@ -274,12 +249,8 @@ const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-rev
   })
   : null;
 const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
-// Keep the ball visible after the second contact. Once the short outgoing arc
-// has been shown, freeze the measured post-bounce pose for the rest of the
-// take. Removing the mesh while subtitles and force cues are still explaining
-// the result created a several-second empty tail in the previous capture.
-const recordingPostSecondBounceSeconds = 1.10;
-const recordingPostSecondBounceSettleSeconds = 0.85;
+// Keep the last sampled post-bounce pose visible after the physical source
+// track ends; the next cycle starts from a fresh deterministic recording.
 // Give the opening frame a real preparation beat.  The source take must show
 // the ball at its launch point before the flight begins; otherwise the first
 // visible frame reads like a crop from the middle of a rally.
@@ -287,15 +258,18 @@ const recordingPreLaunchHoldSeconds = 1.40;
 let recordingCycleElapsed = 0;
 let recordingLaunchPending = false;
 let recordingPreLaunchRemaining = 0;
+// Recording playback has its own presentation clock. The physical trajectory
+// and rigid-body orientation are integrated once by simulateSpinReversal and
+// sampled here; no slowed Rapier step is allowed to create a second version
+// of the motion.
+const recordingReplayContactWindowSeconds = 0.055;
+let recordingReplayPhysicalTimeSeconds = 0;
 const recordingImpactCounts = new WeakMap<RapierBall, number>();
 let recordingContactSlowPhase: RecordingContactSlowPhase = 'idle';
 let recordingContactSlowPhaseElapsed = 0;
-let recordingContactSlowStartedFromBetween = false;
 let recordingImpactPauseRemaining = 0;
-let recordingContactSlowTriggerCounts = new WeakMap<RapierBall, number>();
 let recordingBetweenBouncePhase: RecordingBetweenBouncePhase = 'idle';
 let recordingBetweenBouncePhaseElapsed = 0;
-let recordingBetweenBouncePending = false;
 let recordingCameraFocusPoint: THREE.Vector3 | null = null;
 let recordingScheduledCameraFocusPoint: THREE.Vector3 | null = null;
 let recordingPendingCameraFocusPoint: THREE.Vector3 | null = null;
@@ -313,14 +287,12 @@ async function startRecordingSpinCycle(): Promise<void> {
   recordingLaunchPending = true;
   recordingCycleElapsed = 0;
   recordingPreLaunchRemaining = 0;
+  recordingReplayPhysicalTimeSeconds = 0;
   recordingContactSlowPhase = 'idle';
   recordingContactSlowPhaseElapsed = 0;
-  recordingContactSlowStartedFromBetween = false;
   recordingImpactPauseRemaining = 0;
-  recordingContactSlowTriggerCounts = new WeakMap<RapierBall, number>();
   recordingBetweenBouncePhase = 'idle';
   recordingBetweenBouncePhaseElapsed = 0;
-  recordingBetweenBouncePending = false;
   recordingCameraFocusPoint = null;
   recordingScheduledCameraFocusPoint = null;
   recordingPendingCameraFocusPoint = null;
@@ -338,156 +310,129 @@ async function startRecordingSpinCycle(): Promise<void> {
   }
 }
 
-function secondsToNextTableContact(ball: RapierBall): number | null {
-  if (ball.tableImpacts >= 2 || ball.supportedByTable) return null;
-  const position = ball.body.translation();
-  const velocity = ball.body.linvel();
-  if (velocity.y >= -0.05 || position.y <= TABLE_CONTACT_Y) return null;
-  const heightAboveContact = position.y - TABLE_CONTACT_Y;
-  const discriminant = velocity.y ** 2 + 2 * 9.81 * heightAboveContact;
-  if (discriminant <= 0) return null;
-  const seconds = (velocity.y + Math.sqrt(discriminant)) / 9.81;
-  return seconds >= 0 ? seconds : null;
-}
-
-function secondsToProjectedNextContactAfterBounce(ball: RapierBall): number | null {
-  const position = ball.body.translation();
-  const velocity = ball.body.linvel();
-  const heightAboveContact = position.y - TABLE_CONTACT_Y;
-  const discriminant = velocity.y ** 2 + 2 * 9.81 * heightAboveContact;
-  if (discriminant <= 0) return null;
-  const root = Math.sqrt(discriminant);
-  // The positive root of y(t)=h+v*t−g*t²/2 is the next descending crossing,
-  // whether the ball is currently rising or falling. This helper is only for
-  // a camera pre-focus prediction.
-  const seconds = (velocity.y + root) / 9.81;
-  return seconds >= 0 ? seconds : null;
-}
-
-function startContactSlowMotionIfNeeded(): void {
-  if (recordingMode !== 'spin-reversal' || recordingContactSlowPhase !== 'idle') return;
+function recordingReplayResultForClock(): SpinReversalResult | null {
   const focusColor = recordingFocusColor();
-  const allBalls = getBalls();
-  const focusBalls = allBalls.filter(ball => ball.recordingColor === focusColor);
-  for (const ball of (focusBalls.length > 0 ? focusBalls : allBalls)) {
-    const impactIndex = ball.tableImpacts;
-    if (impactIndex >= 2 || recordingContactSlowTriggerCounts.get(ball) === impactIndex) continue;
-    const secondsToImpact = secondsToNextTableContact(ball);
-    if (secondsToImpact === null) continue;
-    // secondsToNextTableContact is measured on the physical clock. During
-    // the first→second-bounce travel the presentation clock is deliberately
-    // slowed, so compare the projected wall-clock time after that scale is
-    // applied. Without this conversion the second-contact slow ramp started
-    // several seconds early and looked like a sudden speed change.
-    const presentationScale = recordingBetweenBouncePhase === 'idle'
-      ? 1
-      : Math.max(recordingBetweenBouncePhysicsScale(), 0.01);
-    // The contact ramp itself changes the scale, so use its average scale
-    // rather than the current between-bounce scale. This makes the requested
-    // 0.60 s visual pre-roll end at the measured contact instead of starting
-    // a full second early when the ramp slows the remaining physics time.
-    const rampAverageScale = (presentationScale + recordingContactSlowScale) / 2;
-    const presentationSecondsToImpact = secondsToImpact / Math.max(rampAverageScale, 0.01);
-    if (presentationSecondsToImpact > recordingContactPreRollSeconds) continue;
-    recordingContactSlowStartedFromBetween = recordingBetweenBouncePhase !== 'idle' && impactIndex >= 1;
-    if (recordingContactSlowStartedFromBetween) {
-      recordingBetweenBouncePhase = 'ramp-out';
-      recordingBetweenBouncePhaseElapsed = 0;
+  const focusBall = getBalls().find(ball => ball.recordingColor === focusColor && ball.recordingReplayResult);
+  return focusBall?.recordingReplayResult
+    ?? getBalls().find(ball => ball.recordingReplayResult)?.recordingReplayResult
+    ?? null;
+}
+
+function recordingReplayImpactTimesSeconds(result: SpinReversalResult | null): number[] {
+  return result?.impacts.map(impact => impact.timeMs / 1000) ?? [];
+}
+
+function recordingReplayRateAt(physicalTimeSeconds: number): number {
+  const result = recordingReplayResultForClock();
+  const impacts = recordingReplayImpactTimesSeconds(result);
+  if (impacts.length === 0) return recordingApproachScale;
+
+  let baseScale = physicalTimeSeconds < impacts[0]
+    ? recordingApproachScale
+    : recordingBetweenBounceScale;
+  for (let index = 0; index < impacts.length; index += 1) {
+    const impact = impacts[index];
+    const start = Math.max(0, impact - recordingReplayContactWindowSeconds);
+    const end = impact + recordingReplayContactWindowSeconds;
+    if (physicalTimeSeconds < start) break;
+    if (physicalTimeSeconds <= end) {
+      const progress = smoothstep01((physicalTimeSeconds - start) / Math.max(1e-6, end - start));
+      if (progress < 0.5) {
+        return THREE.MathUtils.lerp(
+          baseScale,
+          recordingContactSlowScale,
+          smoothstep01(progress * 2),
+        );
+      }
+      return THREE.MathUtils.lerp(
+        recordingContactSlowScale,
+        recordingBetweenBounceScale,
+        smoothstep01((progress - 0.5) * 2),
+      );
     }
-    recordingContactSlowTriggerCounts.set(ball, impactIndex);
-    recordingContactSlowPhase = 'ramp-in';
-    recordingContactSlowPhaseElapsed = 0;
-    return;
+    baseScale = recordingBetweenBounceScale;
   }
+  return baseScale;
+}
+
+function updateRecordingReplayPhaseLabels(): void {
+  const result = recordingReplayResultForClock();
+  const impacts = recordingReplayImpactTimesSeconds(result);
+  recordingContactSlowPhase = 'idle';
+  recordingBetweenBouncePhase = 'idle';
+  recordingContactSlowPhaseElapsed = 0;
+  recordingBetweenBouncePhaseElapsed = 0;
+  if (recordingPreLaunchRemaining > 0 || impacts.length === 0) return;
+
+  for (const impact of impacts) {
+    const distance = recordingReplayPhysicalTimeSeconds - impact;
+    if (Math.abs(distance) <= recordingReplayContactWindowSeconds) {
+      recordingContactSlowPhase = distance < 0 ? 'ramp-in' : 'ramp-out';
+      recordingContactSlowPhaseElapsed = Math.abs(distance);
+      return;
+    }
+  }
+  if (
+    impacts.length >= 2 &&
+    recordingReplayPhysicalTimeSeconds > impacts[0] + recordingReplayContactWindowSeconds &&
+    recordingReplayPhysicalTimeSeconds < impacts[1] - recordingReplayContactWindowSeconds
+  ) {
+    recordingBetweenBouncePhase = 'hold';
+    recordingBetweenBouncePhaseElapsed = recordingReplayPhysicalTimeSeconds - impacts[0];
+  }
+}
+
+function applyRecordingReplaySample(physicalTimeSeconds: number): void {
+  const physicalTimeMs = physicalTimeSeconds * 1000;
+  for (const ball of getBalls()) {
+    const result = ball.recordingReplayResult;
+    if (!result) continue;
+    const sample = sampleSpinTrajectory(result, physicalTimeMs);
+    ball.body.setTranslation({
+      x: sample.xMm / 1000,
+      y: sample.yMm / 1000,
+      z: sample.zMm / 1000,
+    }, true);
+    ball.body.setRotation(sample.rotation, true);
+    ball.body.setLinvel(sample.linearVelocity, true);
+    ball.body.setAngvel(sample.angularVelocity, true);
+    ball.supportedByTable = false;
+
+    const impactCount = result.impacts.filter(impact => impact.timeMs <= physicalTimeMs + 1e-7).length;
+    if (impactCount !== ball.tableImpacts) {
+      ball.tableImpacts = impactCount;
+      ball.lastTableImpact = impactCount > 0
+        ? {
+          x: result.impacts[impactCount - 1].xMm / 1000,
+          z: result.impacts[impactCount - 1].zMm / 1000,
+        }
+        : null;
+    }
+  }
+}
+
+function updateRecordingReplay(elapsedSeconds: number): void {
+  // Keep the exact launch pose through the preparation beat. Once motion
+  // starts, advance only a presentation-to-physical time mapping and sample
+  // the recorded state. Angular velocity and orientation therefore slow by
+  // exactly the same factor as position; they are never manually integrated
+  // against wall-clock time.
+  if (recordingPreLaunchRemaining <= 0) {
+    const result = recordingReplayResultForClock();
+    const endTime = result?.points.at(-1)?.timeMs ?? 0;
+    const rate = recordingReplayRateAt(recordingReplayPhysicalTimeSeconds);
+    recordingReplayPhysicalTimeSeconds = Math.min(
+      endTime / 1000,
+      recordingReplayPhysicalTimeSeconds + Math.max(0, elapsedSeconds) * rate,
+    );
+  }
+  applyRecordingReplaySample(recordingReplayPhysicalTimeSeconds);
+  updateRecordingReplayPhaseLabels();
 }
 
 function smoothstep01(progress: number): number {
   const t = Math.max(0, Math.min(1, progress));
   return t * t * (3 - 2 * t);
-}
-
-function recordingContactPhysicsScale(): number {
-  if (recordingContactSlowPhase === 'idle') {
-    if (recordingFocusImpact === 0) return recordingApproachScale;
-    return recordingBetweenBouncePhysicsScale();
-  }
-  if (recordingContactSlowPhase === 'hold') return recordingContactSlowScale;
-  if (recordingContactSlowPhase === 'ramp-in') {
-    const eased = smoothstep01(recordingContactSlowPhaseElapsed / recordingContactRampInSeconds);
-    const startScale = recordingContactSlowStartedFromBetween ? recordingBetweenBounceScale : recordingApproachScale;
-    return startScale + (recordingContactSlowScale - startScale) * eased;
-  }
-  const eased = smoothstep01(recordingContactSlowPhaseElapsed / recordingContactRampOutSeconds);
-  return recordingContactSlowScale + (1 - recordingContactSlowScale) * eased;
-}
-
-function recordingBetweenBouncePhysicsScale(): number {
-  if (recordingBetweenBouncePhase === 'idle') return 1;
-  if (recordingBetweenBouncePhase === 'hold') return recordingBetweenBounceScale;
-  if (recordingBetweenBouncePhase === 'ramp-in') {
-    const eased = smoothstep01(recordingBetweenBouncePhaseElapsed / recordingBetweenBounceRampInSeconds);
-    // Release the held contact from a small presentation speed. Starting
-    // this ramp at 1× made the first frame after the pause shoot across the
-    // table; starting at 0 made the ball look stuck. The small, eased start
-    // keeps the outgoing arc visible without a speed jump.
-    return recordingBetweenBounceStartScale + (recordingBetweenBounceScale - recordingBetweenBounceStartScale) * eased;
-  }
-  const eased = smoothstep01(recordingBetweenBouncePhaseElapsed / recordingBetweenBounceRampOutSeconds);
-  return recordingBetweenBounceScale + (1 - recordingBetweenBounceScale) * eased;
-}
-
-function advanceRecordingContactSlowPhase(deltaSeconds: number): void {
-  let remaining = Math.max(0, deltaSeconds);
-  while (remaining > 0 && recordingContactSlowPhase !== 'idle') {
-    const duration = recordingContactSlowPhase === 'ramp-in'
-      ? recordingContactRampInSeconds
-      : recordingContactSlowPhase === 'hold'
-        ? recordingContactHoldSeconds
-        : recordingContactRampOutSeconds;
-    const untilBoundary = Math.max(0, duration - recordingContactSlowPhaseElapsed);
-    if (remaining < untilBoundary) {
-      recordingContactSlowPhaseElapsed += remaining;
-      return;
-    }
-    remaining = Math.max(0, remaining - untilBoundary);
-    if (recordingContactSlowPhase === 'ramp-in') recordingContactSlowPhase = 'hold';
-    else if (recordingContactSlowPhase === 'hold') recordingContactSlowPhase = 'ramp-out';
-    else recordingContactSlowPhase = 'idle';
-    recordingContactSlowPhaseElapsed = 0;
-  }
-}
-
-function startRecordingBetweenBounceIfNeeded(): void {
-  if (!recordingBetweenBouncePending || recordingBetweenBouncePhase !== 'idle') return;
-  if (recordingContactSlowPhase !== 'idle' || recordingImpactPauseRemaining > 0) return;
-  recordingBetweenBouncePending = false;
-  recordingBetweenBouncePhase = 'ramp-in';
-  recordingBetweenBouncePhaseElapsed = 0;
-}
-
-function advanceRecordingBetweenBouncePhase(deltaSeconds: number): void {
-  let remaining = Math.max(0, deltaSeconds);
-  while (remaining > 0 && recordingBetweenBouncePhase !== 'idle') {
-    const duration = recordingBetweenBouncePhase === 'ramp-in'
-      ? recordingBetweenBounceRampInSeconds
-      : recordingBetweenBouncePhase === 'hold'
-        ? Number.POSITIVE_INFINITY
-        : recordingBetweenBounceRampOutSeconds;
-    if (!Number.isFinite(duration)) {
-      recordingBetweenBouncePhaseElapsed += remaining;
-      return;
-    }
-    const untilBoundary = Math.max(0, duration - recordingBetweenBouncePhaseElapsed);
-    if (remaining < untilBoundary) {
-      recordingBetweenBouncePhaseElapsed += remaining;
-      return;
-    }
-    remaining = Math.max(0, remaining - untilBoundary);
-    if (recordingBetweenBouncePhase === 'ramp-in') recordingBetweenBouncePhase = 'hold';
-    else if (recordingBetweenBouncePhase === 'hold') recordingBetweenBouncePhase = 'ramp-out';
-    else recordingBetweenBouncePhase = 'idle';
-    recordingBetweenBouncePhaseElapsed = 0;
-  }
 }
 
 function setRecordingBallOpacity(ball: RapierBall, opacity: number): void {
@@ -517,88 +462,6 @@ function updateRecordingFocusVisuals(): void {
         ? 0.08
         : 0.24;
     setRecordingBallOpacity(ball, focusOpacity);
-  }
-}
-
-function disposeRecordingBallMaterial(ball: RapierBall): void {
-  if (Array.isArray(ball.mesh.material) || ball.mesh.material === ballMaterial) return;
-  ball.mesh.material.dispose();
-}
-
-function advanceRecordingRotationDuringPause(deltaSeconds: number): void {
-  if (deltaSeconds <= 0) return;
-  for (const ball of getBalls()) {
-    if (ball.recordingColor === undefined || ball.tableImpacts <= 0) continue;
-    const angularVelocity = ball.body.angvel();
-    const speed = Math.hypot(angularVelocity.x, angularVelocity.y, angularVelocity.z);
-    if (speed <= 1e-6) continue;
-    const current = ball.body.rotation();
-    const orientation = new THREE.Quaternion(current.x, current.y, current.z, current.w);
-    const step = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(angularVelocity.x, angularVelocity.y, angularVelocity.z).normalize(),
-      speed * deltaSeconds,
-    );
-    // Rapier exposes angular velocity in world coordinates.  Premultiplying
-    // advances the visual seam even while the presentation clock pauses the
-    // translational physics at a table contact.
-    orientation.premultiply(step).normalize();
-    ball.body.setRotation({ x: orientation.x, y: orientation.y, z: orientation.z, w: orientation.w }, true);
-  }
-}
-
-function retireCompletedRecordingBalls(deltaSeconds: number): void {
-  if (recordingMode !== 'spin-reversal') return;
-  for (const ball of [...getBalls()]) {
-    if (ball.recordingMaxImpacts === undefined) continue;
-    if (ball.tableImpacts < ball.recordingMaxImpacts) continue;
-    if (ball.recordingHoldAt === undefined) {
-      // Let the outgoing post-bounce arc read for a moment, then hold the
-      // measured pose. The contact pause is scheduled by the impact cue on
-      // the same frame, so it must be included before the outgoing arc. If it
-      // is omitted, settling starts while the collider is still on the table:
-      // velocity decays but the rendered position cannot advance.
-      ball.recordingHoldAt = recordingCycleElapsed
-        + recordingImpactPauseSeconds
-        + recordingPostSecondBounceSeconds;
-    }
-    if (!ball.recordingSettling && !ball.recordingHeld && recordingCycleElapsed >= ball.recordingHoldAt) {
-      // Do not snap the outgoing ball to a frozen pose. Remove gravity at the
-      // end of the explanatory arc, then let its measured velocity decay over
-      // a short ease-out. This keeps the result beat present without a
-      // non-collision frame where velocity suddenly becomes exactly zero.
-      ball.recordingSettling = true;
-      ball.recordingSettleEndAt = recordingCycleElapsed + recordingPostSecondBounceSettleSeconds;
-      ball.body.setGravityScale(0, true);
-    }
-    if (ball.recordingSettling && !ball.recordingHeld) {
-      const velocity = ball.body.linvel();
-      const decay = Math.exp(-Math.max(0, deltaSeconds) / 0.38);
-      ball.body.setLinvel({
-        x: velocity.x * decay,
-        y: velocity.y * decay,
-        z: velocity.z * decay,
-      }, true);
-      if (ball.recordingSettleEndAt !== undefined && recordingCycleElapsed >= ball.recordingSettleEndAt) {
-        ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-        const angularVelocity = ball.body.angvel();
-        ball.recordingHoldAngularVelocity = {
-          x: angularVelocity.x,
-          y: angularVelocity.y,
-          z: angularVelocity.z,
-        };
-        ball.recordingSettling = false;
-        ball.recordingHeld = true;
-      }
-    } else if (ball.recordingHeld) {
-      // Reassert the final pose while subtitles and the conclusion beat finish.
-      ball.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      // Keep the real post-bounce spin visible while the explanatory hold is
-      // on screen. Zeroing angular velocity here made the coloured seam stop
-      // immediately after the second bounce, which falsely read as “no spin”.
-      if (ball.recordingHoldAngularVelocity) {
-        ball.body.setAngvel(ball.recordingHoldAngularVelocity, true);
-      }
-    }
   }
 }
 
@@ -655,41 +518,20 @@ function updateRecordingImpactCues(): void {
         // remains locked to one point instead of panning on the impact frame.
         recordingCameraFocusPoint = nextFocusPoint.clone();
         if (item.impact === 1) {
-          // Predict the next contact from the just-resolved physical state.
-          // This is only a camera cue: Rapier remains the source of truth for
-          // the actual second landing. Starting this move after the first
-          // pause keeps the second landing in frame without a collision cut.
-          const secondsToNextImpact = secondsToProjectedNextContactAfterBounce(ball);
-          if (secondsToNextImpact !== null) {
-            const position = ball.body.translation();
-            const velocity = ball.body.linvel();
+          // Camera pre-focus uses the same recorded impact data as the ball;
+          // it must not predict a second landing from a presentation-scaled
+          // Rapier state.
+          const nextImpact = ball.recordingReplayResult?.impacts[1];
+          if (nextImpact) {
             recordingScheduledCameraFocusPoint = new THREE.Vector3(
-              (position.x + velocity.x * secondsToNextImpact) * 1000,
+              nextImpact.xMm,
               TABLE_TOP_Y + 8,
-              (position.z + velocity.z * secondsToNextImpact) * 1000,
+              nextImpact.zMm,
             );
           }
         }
       } else {
         recordingPendingCameraFocusPoint = nextFocusPoint.clone();
-      }
-      if (item.impact === 1) {
-        recordingBetweenBouncePending = true;
-        // The contact cue remains on screen for its force explanation. The
-        // physical clock leaves the first-contact window immediately after
-        // the held contact frame so the first→second-bounce arc gets its own
-        // deliberately slow, eased travel phase.
-        if (recordingContactSlowPhase !== 'idle') {
-          recordingContactSlowPhase = 'idle';
-          recordingContactSlowPhaseElapsed = 0;
-        }
-      }
-      if (item.impact >= 2) {
-        recordingBetweenBouncePending = false;
-        if (recordingBetweenBouncePhase !== 'idle') {
-          recordingBetweenBouncePhase = 'ramp-out';
-          recordingBetweenBouncePhaseElapsed = 0;
-        }
       }
       recordingFocusImpact = Math.max(recordingFocusImpact, item.impact);
       recordingImpactPauseRemaining = Math.max(recordingImpactPauseRemaining, recordingImpactPauseSeconds);
@@ -907,26 +749,20 @@ function animate(): void {
   // trackingSpeed.
   if (recordingMode === 'spin-reversal') recordingCycleElapsed += elapsedSeconds;
   const preLaunchActive = recordingPreLaunchRemaining > 0;
-  if (!preLaunchActive) startContactSlowMotionIfNeeded();
-  const impactPauseActive = recordingImpactPauseRemaining > 0;
-  // Start the eased first→second-bounce travel before stepping physics on the
-  // first frame after the contact hold. This avoids one accidental full-speed
-  // frame that would make the outgoing arc jump.
-  if (!impactPauseActive && !preLaunchActive) startRecordingBetweenBounceIfNeeded();
-  const recordingScale = impactPauseActive || preLaunchActive ? 0 : recordingContactPhysicsScale();
-  if (impactPauseActive) advanceRecordingRotationDuringPause(elapsedSeconds);
-  physicsStep(elapsedSeconds * recordingScale, {
-    smoothRecording: recordingMode === 'spin-reversal',
-  });
-  if (preLaunchActive) recordingPreLaunchRemaining = Math.max(0, recordingPreLaunchRemaining - elapsedSeconds);
-  else if (impactPauseActive) recordingImpactPauseRemaining = Math.max(0, recordingImpactPauseRemaining - elapsedSeconds);
-  else {
-    advanceRecordingContactSlowPhase(elapsedSeconds);
-    advanceRecordingBetweenBouncePhase(elapsedSeconds);
+  if (recordingMode === 'spin-reversal') {
+    // Recording mode replays the pre-integrated physical samples. It never
+    // advances Rapier with a presentation-scaled dt and never rotates a held
+    // body against wall-clock time.
+    if (preLaunchActive) {
+      recordingPreLaunchRemaining = Math.max(0, recordingPreLaunchRemaining - elapsedSeconds);
+    }
+    updateRecordingReplay(elapsedSeconds);
+    recordingImpactPauseRemaining = Math.max(0, recordingImpactPauseRemaining - elapsedSeconds);
+  } else {
+    physicsStep(elapsedSeconds);
   }
-  retireCompletedRecordingBalls(elapsedSeconds);
   updateRecordingFocusVisuals();
-  syncMeshes();
+  syncMeshes(recordingMode === 'spin-reversal' ? { interpolate: false } : undefined);
   updateRecordingImpactCues();
   recordingEffects?.update(elapsedSeconds);
   trackingDemoApi.updateTrackingDemo(now, elapsedSeconds);
@@ -993,7 +829,6 @@ function animate(): void {
   if (
     recordingMode === 'spin-reversal' &&
     recordingCycleElapsed >= recordingDemoRestartSeconds &&
-    getBalls().length === 0 &&
     !recordingLaunchPending
   ) {
     void startRecordingSpinCycle();

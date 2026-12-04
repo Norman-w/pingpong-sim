@@ -519,9 +519,13 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
     if (!ball) continue;
     ball.body.setAngvel(solution.angularVelocity, true);
     if (recordingSpinDemo) {
-      // The recording shot is about the first two table contacts. Let the
-      // Let the rigid body complete the two-contact arc, then hold its final
-      // measured pose so the result beat never cuts to an empty table.
+      // The recording shot is about the first two table contacts. Keep the
+      // pre-integrated physical trajectory on the ball so the renderer can
+      // replay one measured source clock at any presentation speed. Rapier
+      // remains the interactive physics engine; recording never re-runs it at
+      // a slowed dt and then tries to compensate the visible spin.
+      ball.recordingReplayResult = launch.result;
+      ball.tableImpactHistory = launch.result.impacts;
       ball.recordingMaxImpacts = 2;
       ball.recordingHoldAt = undefined;
       ball.recordingSettling = false;

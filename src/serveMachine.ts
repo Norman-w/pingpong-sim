@@ -45,12 +45,14 @@ export {
 
 export {
   profileForSpinReversalMode,
+  sampleSpinTrajectory,
   simulateSpinReversal,
   type ReceiverVerticalTrend,
   type SpinReversalConfig,
   type SpinReversalImpact,
   type SpinReversalOutcome,
   type SpinReversalResult,
+  type SpinQuaternion,
   type SpinTrajectoryPoint,
 } from './domain/spinReversal';
 

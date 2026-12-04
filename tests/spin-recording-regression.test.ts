@@ -1,5 +1,7 @@
 import { impactArrowDirections } from '../src/features/recordingEffects';
 import type { TableImpactEvent } from '../src/domain/tableImpact';
+import { createSpinReversalRun } from '../src/features/spinReversalDemo';
+import { sampleSpinTrajectory } from '../src/domain/spinReversal';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -37,4 +39,35 @@ export async function runSpinRecordingRegressionSuite(): Promise<void> {
     '紫箭头必须是橙色切向摩擦与黄色法向冲量的合成方向');
 
   console.log('✓ 录屏受力箭头方向与碰撞符号一致');
+
+  const replay = createSpinReversalRun('reversal').comparison;
+  const secondImpact = replay.impacts[1];
+  assert(secondImpact, '过零演示必须包含第二次落台');
+  assert(replay.points.every(point => point.rotation && point.angularVelocity && point.linearVelocity),
+    '物理轨迹每个采样点都必须同时保存姿态、角速度和线速度');
+  const exactPoint = replay.points.find(point => point.timeMs === secondImpact.timeMs);
+  const exactSample = sampleSpinTrajectory(replay, secondImpact.timeMs);
+  assert(exactPoint, '第二跳必须对应一条物理采样记录');
+  assert(Math.abs(exactSample.angularVelocity.z - exactPoint.angularVelocity.z) < 1e-9,
+    '回放采样不得改写物理角速度');
+  assert(Math.abs(exactSample.rotation.w - exactPoint.rotation.w) < 1e-9,
+    '回放采样不得改写物理姿态');
+  assert(exactSample.angularVelocity.z < 0,
+    '过零条件第二跳后的真实角速度方向必须对应上旋');
+
+  const quaternionAngle = (a: typeof exactSample.rotation, b: typeof exactSample.rotation): number => {
+    const dot = Math.abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+    return 2 * Math.acos(Math.min(1, dot));
+  };
+  const slowStepAngle = quaternionAngle(
+    sampleSpinTrajectory(replay, replay.points[10].timeMs).rotation,
+    sampleSpinTrajectory(replay, replay.points[11].timeMs).rotation,
+  );
+  const largerStepAngle = quaternionAngle(
+    sampleSpinTrajectory(replay, replay.points[10].timeMs).rotation,
+    sampleSpinTrajectory(replay, replay.points[20].timeMs).rotation,
+  );
+  assert(slowStepAngle < largerStepAngle,
+    '慢放只能按更小的物理时间间隔取样，不能让球按墙钟时间额外加速旋转');
+  console.log('✓ 录屏回放使用唯一物理轨迹，慢放不会加速旋转');
 }
