@@ -173,7 +173,7 @@ const recordingCaptionsEnabled = new URLSearchParams(window.location.search).get
 // The normal-speed voice track is the timing master for the opening take.
 // These are the starts from the generated SRT; the canvas captions follow
 // them instead of shortening or time-stretching the audio to fit the picture.
-const recordingVoiceoverCueTimesSeconds = [2.72, 4.56, 7.96, 11.68] as const;
+const recordingVoiceoverCueTimesSeconds = [4.56, 8.56, 14.68, 21.88] as const;
 // The external capture target is 60 fps by default. A capped elapsed step
 // keeps one long browser hitch from teleporting the ball across a whole
 // capture interval; the browser can hold the previous canvas frame instead.
@@ -187,11 +187,11 @@ if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = rec
 // Presentation rates only choose how quickly the already-integrated physical
 // recording is sampled. They never change the collision solver's dt or alter
 // the saved angular velocity/orientation.
-const recordingContactSlowScale = 0.022;
+const recordingContactSlowScale = 0.009;
 // Keep the whole physical arc readable before and after each deterministic
 // contact window. These are presentation rates only; the stored trajectory
 // and angular velocities remain unchanged.
-const recordingApproachScale = 0.16;
+const recordingApproachScale = 0.084;
 // This is an editorial overlay duration only. The sampled physical clock
 // continues independently, so a force card can never make the ball spin at a
 // wall-clock rate.
@@ -204,7 +204,11 @@ const recordingImpactPauseSeconds = recordingCameraShot === 'force'
     ? 0.65
     : 1.20;
 // Between contacts, sample the same physical arc more slowly for readability.
-const recordingBetweenBounceScale = 0.065;
+const recordingBetweenBounceScale = 0.056;
+// The voiceover spends a longer, normal-speed explanation on the post-second-
+// bounce rotation. Keep sampling the same physical arc during that sentence;
+// do not speed up the voice or invent a second physics track.
+const recordingPostSecondScale = 0.020;
 // Hold the first measured landing long enough to prove the first bounce, then
 // hand the camera to the recorded opponent-side landing.
 const recordingFirstBounceFocusHoldSeconds = 1.80;
@@ -368,7 +372,9 @@ function recordingReplayRateAt(physicalTimeSeconds: number): number {
         smoothstep01((progress - 0.5) * 2),
       );
     }
-    baseScale = recordingBetweenBounceScale;
+    baseScale = index === impacts.length - 1
+      ? recordingPostSecondScale
+      : recordingBetweenBounceScale;
   }
   return baseScale;
 }
