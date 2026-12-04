@@ -22,7 +22,11 @@ const TABLE_MIN_X = 0.020;
 const TABLE_MAX_X = 2.720;
 const TABLE_MIN_Z = -1.505;
 const TABLE_MAX_Z = -0.020;
-const POST_LAST_IMPACT_SECONDS = 0.16;
+// Keep a measured post-second-bounce flight segment in the recording source.
+// A short 0.16 s tail became an almost static last frame after the replay was
+// intentionally slowed for inspection, so retain enough real motion to show
+// the ball leaving the second landing before the source track ends.
+const POST_LAST_IMPACT_SECONDS = 0.55;
 //#endregion
 
 //#region 模型/类型

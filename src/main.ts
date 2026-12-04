@@ -182,9 +182,11 @@ if (recordingMode === 'spin-reversal') document.body.dataset.recordingShot = rec
 // Presentation rates only choose how quickly the already-integrated physical
 // recording is sampled. They never change the collision solver's dt or alter
 // the saved angular velocity/orientation.
-const recordingContactSlowScale = 0.06;
-// Keep the approach readable before the deterministic contact window.
-const recordingApproachScale = 0.32;
+const recordingContactSlowScale = 0.035;
+// Keep the whole physical arc readable before and after each deterministic
+// contact window. These are presentation rates only; the stored trajectory
+// and angular velocities remain unchanged.
+const recordingApproachScale = 0.22;
 // This is an editorial overlay duration only. The sampled physical clock
 // continues independently, so a force card can never make the ball spin at a
 // wall-clock rate.
@@ -197,7 +199,7 @@ const recordingImpactPauseSeconds = recordingCameraShot === 'force'
     ? 0.65
     : 1.20;
 // Between contacts, sample the same physical arc more slowly for readability.
-const recordingBetweenBounceScale = 0.16;
+const recordingBetweenBounceScale = 0.10;
 // Hold the first measured landing long enough to prove the first bounce, then
 // hand the camera to the recorded opponent-side landing.
 const recordingFirstBounceFocusHoldSeconds = 1.80;
