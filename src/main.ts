@@ -181,12 +181,15 @@ const requestedRecordingShot = recordingParams.get('recordingShot');
 const requestedRecordingChapter = recordingParams.get('recordingChapter');
 const recordingCaptionsEnabled = recordingParams.get('recordingCaptions') !== '0';
 const recordingAdjustmentMode = recordingMode === 'spin-reversal' && requestedRecordingChapter === 'adjustment';
+const recordingReversalMode = recordingMode === 'spin-reversal' && requestedRecordingChapter === 'reversal';
 const requestedRecordingBallColor = recordingBallColorFromQuery(recordingParams);
 // The normal-speed voice track is the timing master for the opening take.
 // These are the starts from the generated SRT; the canvas captions follow
 // them instead of shortening or time-stretching the audio to fit the picture.
-const recordingVoiceoverCueTimesSeconds = recordingAdjustmentMode
-  ? [1.80, 10.24, 16.92, 27.56, 31.20] as const
+const recordingVoiceoverCueTimesSeconds = recordingReversalMode
+  ? [1.80, 10.40, 19.24, 23.32, 31.80, 37.96, 41.52, 48.20, 51.64, 61.04] as const
+  : recordingAdjustmentMode
+  ? [2.16, 11.36, 18.68, 26.96, 31.00] as const
   : [1.68, 6.60, 10.16, 16.52, 24.16] as const;
 // The external capture target is 60 fps by default. A capped elapsed step
 // keeps one long browser hitch from teleporting the ball across a whole
@@ -199,7 +202,7 @@ const recordingCameraShot: RecordingCameraShot = requestedRecordingShot === 'con
   : 'overview';
 if (recordingMode === 'spin-reversal') {
   document.body.dataset.recordingShot = recordingCameraShot;
-  document.body.dataset.recordingChapter = recordingAdjustmentMode ? 'adjustment' : 'first';
+  document.body.dataset.recordingChapter = recordingReversalMode ? 'reversal' : recordingAdjustmentMode ? 'adjustment' : 'first';
 }
 // The narration duration is the editorial clock. The physical trajectory is
 // sampled at one constant rate for the whole take; only the measured contact
@@ -209,11 +212,14 @@ const recordingTargetDurationSeconds = Number.isFinite(requestedRecordingDuratio
   ? requestedRecordingDuration
   : 29.389;
 // The adjustment take contains a longer voice track, but its physical motion
-// keeps the same editorial sampling rate as the opening take. The remainder
-// after the trajectory is intentionally left available for a later chapter.
+// keeps the same editorial sampling rate as the opening take. The reversal
+// take keeps the 67 s narration clock while replaying the measured trajectory
+// in a 45 s physical window, so the two contact instants land on the locked
+// 10.4 s / 31.8 s narration cues; the remaining tail holds the measured end
+// state instead of restarting or making the ball disappear.
 const recordingReplayTargetDurationSeconds = Number.isFinite(requestedRecordingReplayDuration) && requestedRecordingReplayDuration > 1
   ? requestedRecordingReplayDuration
-  : recordingAdjustmentMode ? 38.389 : recordingTargetDurationSeconds;
+  : recordingReversalMode ? 45 : recordingAdjustmentMode ? 38.389 : recordingTargetDurationSeconds;
 const recordingImpactPauseSeconds = recordingCameraShot === 'force'
   ? 7.80
   : 0.72;
@@ -260,23 +266,31 @@ const recordingCamera: RecordingCameraApi | null = recordingMode === 'spin-rever
     camera,
     controls,
     shot: recordingCameraShot,
+    cycleSeconds: recordingReversalMode ? recordingTargetDurationSeconds + 1 : undefined,
     focusAnchor: recordingFocusAnchor,
     getFocusPoint: () => recordingCameraFocusPoint?.clone() ?? null,
   })
   : null;
-// Contact and force takes both need a measured ring/rubbing mark. Only the
-// force take shows vectors and the small explanatory card; the contact take
-// stays visually clean so it reads as a physical close-up, not a dashboard.
-const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-reversal' && (recordingCameraShot === 'contact' || recordingCameraShot === 'force')
+// Every recording shot gets the measured ring/rubbing mark and one force
+// vector at a time. Only the force insert adds the explanatory card; overview
+// and contact shots keep the flight path clear while the arrow remains tied
+// to the measured contact point.
+const recordingEffects: RecordingEffectsApi | null = recordingMode === 'spin-reversal' && (recordingCameraShot === 'overview' || recordingCameraShot === 'contact' || recordingCameraShot === 'force')
   ? initRecordingEffects({
     scene,
     tableTopY: TABLE_TOP_Y,
     focusBallLabel: recordingBallLabel(recordingFocusColor()),
-    showArrows: recordingCameraShot === 'force',
+    // Overview takes keep the single in-place force arrow and contact ring,
+    // while the force insert additionally carries the explanatory card. This
+    // makes the friction direction visible without putting a large panel over
+    // the flight path.
+    showArrows: true,
     showCard: recordingCameraShot === 'force',
   })
   : null;
-const recordingDemoRestartSeconds = RECORDING_CAMERA_CYCLE_SECONDS;
+const recordingDemoRestartSeconds = recordingReversalMode
+  ? recordingTargetDurationSeconds + 1
+  : RECORDING_CAMERA_CYCLE_SECONDS;
 // Keep the last sampled post-bounce pose visible after the physical source
 // track ends; the next cycle starts from a fresh deterministic recording.
 // Give the opening frame a real preparation beat.  The source take must show
@@ -567,6 +581,11 @@ function updateRecordingChapter(): void {
   if (!recordingCamera) return;
   const chapter = document.getElementById('spin-recording-chapter');
   if (!chapter) return;
+  const titleHoldSeconds = recordingCameraShot === 'overview' ? 5.0 : 3.6;
+  // Title visibility is part of the shot, not part of the subtitle layer.
+  // Keep it deterministic even when the capture asks the canvas to omit
+  // captions and lets the editor burn in the returned SRT instead.
+  document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > titleHoldSeconds);
   if (!recordingCaptionsEnabled) {
     // The external capture can leave all editorial text to ChatCut. Hiding
     // the small chapter badge as well prevents a second, mismatched subtitle
@@ -578,8 +597,6 @@ function updateRecordingChapter(): void {
     return;
   }
   if (chapter.style.display === 'none') chapter.style.display = '';
-  const titleHoldSeconds = recordingCameraShot === 'overview' ? 5.0 : 3.6;
-  document.getElementById('spin-recording-overlay')?.classList.toggle('title-faded', recordingCycleElapsed > titleHoldSeconds);
   if (recordingImpactPauseRemaining > 0) {
     chapter.textContent = recordingCameraShot === 'force'
       ? '接触停帧 · 先看接触点，再看一个力'
@@ -599,7 +616,9 @@ function updateRecordingChapter(): void {
         : '看清两跳之间的弧线';
     chapter.textContent = `第一跳→第二跳 · ${phaseLabel}`;
   } else {
-    chapter.textContent = recordingPhaseLabels[recordingCamera.phase()];
+    chapter.textContent = recordingReversalMode && recordingCamera.phase() === 'establish'
+      ? '第三段 · 再看绿球'
+      : recordingPhaseLabels[recordingCamera.phase()];
   }
 }
 
@@ -749,8 +768,31 @@ function updateRecordingCaption(): void {
     caption.classList.remove('visible');
     return;
   }
-  const [secondCue, thirdCue, fourthCue, fifthCue, sixthCue] = recordingVoiceoverCueTimesSeconds;
-  const text = recordingAdjustmentMode
+  const cueTimes = recordingVoiceoverCueTimesSeconds as readonly number[];
+  const [secondCue, thirdCue, fourthCue, fifthCue, sixthCue, seventhCue, eighthCue, ninthCue, tenthCue, eleventhCue, twelfthCue] = cueTimes;
+  const text = recordingReversalMode
+    ? recordingCycleElapsed < secondCue
+      ? '再看绿球。'
+      : recordingCycleElapsed < thirdCue
+        ? '它发出去时仍然是下旋，球速和弧线尽量跟前面保持一致。'
+          : recordingCycleElapsed < fourthCue
+            ? '第一次落台以后，转速已经接近不转，但还没有明显向前滚转。'
+          : recordingCycleElapsed < fifthCue
+            ? '在这之后，球继续向前飞行。'
+            : recordingCycleElapsed < sixthCue
+              ? '此时它还没有变成上旋，球面的转动方向仍然保持着。'
+              : recordingCycleElapsed < (seventhCue ?? Number.POSITIVE_INFINITY)
+                ? '到了接球方的第二次落台，球和台面继续发生切向摩擦。'
+                : recordingCycleElapsed < (eighthCue ?? Number.POSITIVE_INFINITY)
+                  ? '球弹起来以后，已经变成了上旋。'
+                  : recordingCycleElapsed < (ninthCue ?? Number.POSITIVE_INFINITY)
+                    ? '所以，同一个球，发出时是下旋，到了接球方时，可能已经变成上旋。'
+                    : recordingCycleElapsed < (tenthCue ?? Number.POSITIVE_INFINITY)
+                      ? '但这不是所有下旋球都会这样。'
+                      : recordingCycleElapsed < (eleventhCue ?? Number.POSITIVE_INFINITY)
+                        ? '结果取决于入射速度、初始旋转、切向摩擦，以及球和台面的有效接触状态。'
+                        : '空气阻力主要让旋转衰减，重力不会直接把下旋变成上旋。'
+    : recordingAdjustmentMode
     ? recordingCycleElapsed < secondCue
       ? '做一点调整。'
       : recordingCycleElapsed < thirdCue
@@ -781,7 +823,19 @@ function updateRecordingCaption(): void {
 function updateRecordingTransition(): void {
   const transition = document.getElementById('spin-recording-transition');
   if (!transition) return;
-  const visible = recordingAdjustmentMode && recordingCycleElapsed < 1.35;
+  const visible = (recordingAdjustmentMode || recordingReversalMode) && recordingCycleElapsed < 1.35;
+  const kicker = transition.querySelector<HTMLElement>('.recording-transition-card span');
+  const title = transition.querySelector<HTMLElement>('.recording-transition-card strong');
+  const detail = transition.querySelector<HTMLElement>('.recording-transition-card small');
+  if (recordingReversalMode) {
+    if (kicker) kicker.textContent = '第三段 · 反转条件';
+    if (title) title.textContent = '再看绿球';
+    if (detail) detail.textContent = '同一套三维物理回放，只改变初始下旋';
+  } else {
+    if (kicker) kicker.textContent = '第二段 · 参数调整';
+    if (title) title.textContent = '做一点调整';
+    if (detail) detail.textContent = '弧线和速度尽量一致，只把初始下旋调小';
+  }
   transition.classList.toggle('visible', visible);
 }
 

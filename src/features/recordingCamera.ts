@@ -81,6 +81,8 @@ interface RecordingCameraDeps {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   shot?: RecordingCameraShot;
+  /** Keep a long voiceover take from wrapping the camera back to frame one. */
+  cycleSeconds?: number;
   focusAnchor?: THREE.Vector3;
   getFocusPoint?: () => THREE.Vector3 | null;
 }
@@ -109,6 +111,7 @@ function phaseForTime(time: number): RecordingCameraPhase {
  */
 export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraApi {
   const shot = deps.shot ?? 'overview';
+  const cycleSeconds = Math.max(RECORDING_CAMERA_CYCLE_SECONDS, deps.cycleSeconds ?? RECORDING_CAMERA_CYCLE_SECONDS);
   const keyframes = keyframesForShot(shot);
   const focusAnchor = deps.focusAnchor?.clone() ?? focusAnchorForShot(shot);
   // The base pose is written for the red/critical lane. Shift the entire
@@ -142,7 +145,7 @@ export function initRecordingCamera(deps: RecordingCameraDeps): RecordingCameraA
   };
 
   const update = (deltaSeconds: number): void => {
-    elapsedSeconds = (elapsedSeconds + Math.max(0, deltaSeconds)) % RECORDING_CAMERA_CYCLE_SECONDS;
+    elapsedSeconds = (elapsedSeconds + Math.max(0, deltaSeconds)) % cycleSeconds;
     const time = elapsedSeconds;
     let from = keyframes[0];
     let to = keyframes[1];

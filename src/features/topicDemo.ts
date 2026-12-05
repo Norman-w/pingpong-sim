@@ -196,7 +196,9 @@ function renderSpinReversal(mode: SpinReversalMode): void {
   const params = new URLSearchParams(window.location.search);
   const recording = params.get('recording') === 'spin-reversal';
   const recordingSingleBall = recording && params.get('recordingBallMode') === 'single';
-  const recordingAdjustment = recordingSingleBall && params.get('recordingChapter') === 'adjustment';
+  const recordingAdjustment = recordingSingleBall && (
+    params.get('recordingChapter') === 'adjustment' || params.get('recordingChapter') === 'reversal'
+  );
   const recordingBallColor = RECORDING_BALL_COLORS[recordingBallColorFromQuery(params)];
   // Keep the measured blue/red paths in the recording as a quiet spatial
   // guide. They are the same sampled trajectories used by the simulation;
@@ -482,7 +484,9 @@ async function startSpinReversalDemo(mode = spinReversalMode): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const recordingSpinDemo = params.get('recording') === 'spin-reversal';
   const recordingSingleBall = recordingSpinDemo && params.get('recordingBallMode') === 'single';
-  const recordingAdjustment = recordingSingleBall && params.get('recordingChapter') === 'adjustment';
+  const recordingAdjustment = recordingSingleBall && (
+    params.get('recordingChapter') === 'adjustment' || params.get('recordingChapter') === 'reversal'
+  );
   const recordingBallColor = RECORDING_BALL_COLORS[recordingBallColorFromQuery(params)];
   if (demoActive) exitTopicDemo();
   closeAllUiPopups();

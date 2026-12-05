@@ -160,7 +160,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--shot", choices=("overview", "contact", "force"), default="overview")
     parser.add_argument("--ball-mode", choices=("pair", "single"), default="pair", help="record one focused ball or both comparison paths")
     parser.add_argument("--ball-color", choices=("red", "yellow", "blue", "green"), default="yellow")
-    parser.add_argument("--chapter", choices=("first", "adjustment"), default="first")
+    parser.add_argument("--chapter", choices=("first", "adjustment", "reversal"), default="first")
     parser.add_argument("--frames", type=int, default=720)
     parser.add_argument("--fps", type=int, choices=(30, 60), default=60)
     parser.add_argument("--duration", type=float, help="voiceover-led editorial duration in seconds")
