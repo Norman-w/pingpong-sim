@@ -14,7 +14,10 @@ import type { TableImpactEvent } from '../domain/tableImpact';
 const CUE_LIFETIME_SECONDS = 7.8;
 const CUE_START_RADIUS_MM = 28;
 const CUE_END_RADIUS_MM = 175;
-const FRICTION_ARROW_LENGTH_MM = 190;
+// The overview camera is deliberately wide.  A short vector is technically
+// correct but disappears at 1920x1080, so the tangential cue gets a clear
+// in-place shaft and head that can be read before the force card is read.
+const FRICTION_ARROW_LENGTH_MM = 380;
 const GRAVITY_ARROW_LENGTH_MM = 135;
 const NORMAL_ARROW_LENGTH_MM = 155;
 const RESULTANT_ARROW_LENGTH_MM = 205;
@@ -23,7 +26,7 @@ const FRICTION_FOCUS_END_SECONDS = 2.15;
 const SLIP_FOCUS_END_SECONDS = 3.35;
 const NORMAL_FOCUS_END_SECONDS = 4.75;
 const ARROW_REVEAL_SECONDS = 0.24;
-const ARROW_SHAFT_OPACITY = 0.30;
+const ARROW_SHAFT_OPACITY = 0.62;
 //#endregion
 
 //#region 模型/类型
@@ -312,11 +315,11 @@ export function initRecordingEffects(deps: {
     // force acting on the ball and made the spoken explanation ambiguous.
     const frictionArrow = new THREE.ArrowHelper(
       friction,
-      contact.clone().add(new THREE.Vector3(0, 6, 0)),
+      contact.clone().add(new THREE.Vector3(0, 30, 0)),
       FRICTION_ARROW_LENGTH_MM,
       0xffae46,
-      34,
-      18,
+      64,
+      44,
     );
     const gravityArrow = new THREE.ArrowHelper(
       new THREE.Vector3(0, -1, 0),
@@ -435,13 +438,30 @@ export function initRecordingEffects(deps: {
         // guide and the cone travels along it; no whole arrow enters from
         // outside the contact point.
         moveArrowHead(arrow, length, progress, headEndRatio);
-        const visible = deps.showArrows && cue.stage === arrowStage && factor > 0;
+        // Keep a short, dim friction vector during the contact hold.  It is
+        // the same anchored arrow that the next stage animates; this makes
+        // the direction readable at the exact landing frame without creating
+        // a second arrow or making it fly in from elsewhere.
+        const frictionHoldPreview = arrowStage === 'friction'
+          && cue.stage === 'pause'
+          && cue.age >= 0.02;
+        const visible = deps.showArrows
+          && (cue.stage === arrowStage || frictionHoldPreview)
+          && (factor > 0 || frictionHoldPreview);
         // Force arrows are explanatory marks, not a second fading trail. Keep
         // them readable through the complete labelled stage; the stageFactor
         // still handles the short, deliberate hand-off between arrows.
-        const arrowOpacity = Math.max(0.82, opacity);
-        const shaftOpacity = visible ? arrowOpacity * arrowFocusFactor * ARROW_SHAFT_OPACITY * factor : 0;
-        const headOpacity = visible ? arrowOpacity * arrowFocusFactor * factor : 0;
+        const arrowOpacity = Math.max(0.90, opacity);
+        const visualFactor = frictionHoldPreview ? 0.92 : factor;
+        if (frictionHoldPreview) {
+          // The contact hold is the first readable frame: show the complete
+          // anchored vector before the in-place head animation begins. This
+          // keeps the direction legible at the impact itself without making
+          // the arrow enter from a second location.
+          moveArrowHead(arrow, length, 1, headEndRatio);
+        }
+        const shaftOpacity = visible ? arrowOpacity * arrowFocusFactor * ARROW_SHAFT_OPACITY * visualFactor : 0;
+        const headOpacity = visible ? arrowOpacity * arrowFocusFactor * visualFactor : 0;
         setArrowOpacity(arrow, shaftOpacity, headOpacity);
       };
       updateArrow(
