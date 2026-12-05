@@ -111,16 +111,20 @@ export function initBallVisuals(deps: {
     const colors = new Float32Array(ballPosition.count * 3);
     const faceColor = new THREE.Color();
     const white = new THREE.Color(0xf7fbff);
-    const shadow = baseColor.clone().multiplyScalar(0.58);
+    // The recording ball is only 40 mm across, so the old octant palette
+    // collapsed into a mostly-white blob at the overview camera.  Use four
+    // asymmetric meridian bands around the z spin axis instead.  The bands
+    // are still painted on the real sphere geometry and inherit the exact
+    // Rapier quaternion; they are not an extra animation or a proxy for RPM.
+    const shadow = baseColor.clone().multiplyScalar(0.42);
+    const bandPalette = [baseColor, white, shadow, white];
     for (let offset = 0; offset < ballPosition.count; offset += 3) {
-      const level = ((ballOctants[offset / 3] ^ (ballOctants[offset / 3] >> 1)) & 3);
-      // A high-contrast, three-dimensional colour split makes the actual
-      // quaternion rotation readable at the ball's real 40 mm diameter. The
-      // colour stays on the surface; it does not add a billboard, arrow, or
-      // oversized shell that could intersect the table or net.
-      if (level === 1 || level === 3) faceColor.copy(white);
-      else if (level === 2) faceColor.copy(shadow);
-      else faceColor.copy(baseColor);
+      const octant = ballOctants[offset / 3];
+      // x/y quadrants form meridians around z, the project's top-spin axis.
+      // Keeping the pattern asymmetric (base → white → shadow → white) means
+      // a half-turn is still visible instead of repeating like a checkerboard.
+      const quadrant = ((octant & 4) ? 2 : 0) | ((octant & 2) ? 1 : 0);
+      faceColor.copy(bandPalette[quadrant]);
       for (let vertex = 0; vertex < 3; vertex += 1) {
         const index = (offset + vertex) * 3;
         colors[index] = faceColor.r;

@@ -72,6 +72,42 @@ export async function runSpinRecordingRegressionSuite(): Promise<void> {
     '慢放只能按更小的物理时间间隔取样，不能让球按墙钟时间额外加速旋转');
   console.log('✓ 录屏回放使用唯一物理轨迹，慢放不会加速旋转');
 
+  // The ball surface is the physical orientation marker in the recording.
+  // At one fixed replay cadence, a higher-RPM source must therefore turn by
+  // a proportionally larger quaternion angle than a lower-RPM source. This
+  // guards against the old failure mode where the gauge changed but the
+  // coloured ball was visually rotated at one unrelated wall-clock rate.
+  const standardSource = createSpinReversalRun('standard').recordingStandard;
+  const lowerSpinSource = createSpinReversalRun('reversal').recordingComparison;
+  // The recording moves through the physical source at a deliberately slow
+  // uniform scale. Use that same physical step here; comparing a full 60 Hz
+  // physical step would cross more than half a turn for the high-RPM source
+  // and the shortest-quaternion metric would alias the result.
+  const replayStepMs = (1000 / 60) * 0.03;
+  const sampleAtMs = 120;
+  const standardStart = sampleSpinTrajectory(standardSource, sampleAtMs);
+  const standardEnd = sampleSpinTrajectory(standardSource, sampleAtMs + replayStepMs);
+  const lowerSpinStart = sampleSpinTrajectory(lowerSpinSource, sampleAtMs);
+  const lowerSpinEnd = sampleSpinTrajectory(lowerSpinSource, sampleAtMs + replayStepMs);
+  const angularSpeed = (sample: typeof standardStart): number => Math.hypot(
+    sample.angularVelocity.x,
+    sample.angularVelocity.y,
+    sample.angularVelocity.z,
+  );
+  const standardOmega = angularSpeed(standardStart);
+  const lowerSpinOmega = angularSpeed(lowerSpinStart);
+  const standardVisibleAngle = quaternionAngle(standardStart.rotation, standardEnd.rotation);
+  const lowerSpinVisibleAngle = quaternionAngle(lowerSpinStart.rotation, lowerSpinEnd.rotation);
+  assert(standardOmega > lowerSpinOmega * 1.25,
+    '对照源必须确实拥有更高的物理角速度');
+  assert(standardVisibleAngle > lowerSpinVisibleAngle * 1.25,
+    '同一回放倍率下，高转速球面的可见转角必须更大');
+  const visibleToPhysicalRatio = (standardVisibleAngle / lowerSpinVisibleAngle) /
+    (standardOmega / lowerSpinOmega);
+  assert(visibleToPhysicalRatio > 0.92 && visibleToPhysicalRatio < 1.08,
+    '球面可见转角必须与物理角速度保持比例，不能由墙钟动画另行补偿');
+  console.log('✓ 球面可见转角与物理角速度按比例回放');
+
   const extended = createSpinReversalRun('standard').recordingStandard;
   assert(extended.impacts.length >= 3, '录屏延长段必须继续完成第三次真实落台');
   const editorialEndMs = recordingEditorialEndMs(extended);
