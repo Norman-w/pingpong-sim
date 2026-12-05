@@ -739,7 +739,7 @@ function updateRecordingSpeedometer(): void {
       : null,
     focus: focusProgress >= 0 && focusProgress <= 1
       ? {
-        fromRpm: -2304,
+        fromRpm: -2448,
         toRpm: comparisonInitialRpm,
         progress: smoothstep01(focusProgress),
         remainingSeconds: Math.max(0, adjustmentCountdownEndSeconds - recordingCycleElapsed),

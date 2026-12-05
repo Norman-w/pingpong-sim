@@ -38,7 +38,7 @@ const SPEEDOMETER_MARKUP = `
   <div class="recording-speedometer-head"><span>三项运动读数</span><span class="recording-speedometer-live">PHYSICS</span></div>
   <div data-speedometer-focus class="recording-speedometer-focus">
     <span class="recording-speedometer-focus-kicker">初始下旋调整</span>
-    <strong data-speedometer-focus-value>−2304</strong>
+    <strong data-speedometer-focus-value>−2448</strong>
     <small data-speedometer-focus-sub>目标：第二跳接近不转</small>
   </div>
   <div class="recording-speedometer-grid">

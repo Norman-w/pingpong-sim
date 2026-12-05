@@ -217,7 +217,7 @@ function spinTopicResult(mode: 'standard' | 'critical' | 'reversal') {
     // The comparison is a controlled initial-spin sweep under the same
     // source-backed table law. These are launch settings, not friction
     // coefficients: the table model remains μ=0.25 for all three cases.
-    topRpm: mode === 'critical' ? -1980 : mode === 'reversal' ? -1860 : -3200,
+    topRpm: mode === 'critical' ? -2100 : mode === 'reversal' ? -1860 : -3200,
   };
   const solution = solveLaunch(preset, {
     strength: 1,
@@ -249,10 +249,11 @@ test('旋转专题标准条件只减弱，不能把下旋标签夸大成反转',
   assert(Math.abs(result.finalTopSpinRpm) < Math.abs(result.initialTopSpinRpm), '标准条件下旋量应减弱');
 });
 
-test('旋转专题临界条件会经过接近不转的过零门槛', () => {
+test('旋转专题临界条件第二跳仍是下旋但接近不转', () => {
   const result = spinTopicResult('critical');
-  assert(result.impacts.some(impact => impact.afterSense === 'neutral'), '临界条件应出现接近不转的读数');
-  assertEqual(result.outcome, 'near-zero', '临界条件不能直接标记成反转');
+  assert((result.impacts.at(-1)?.afterTopSpinRpm ?? 0) < 0, '临界条件第二跳后仍应保留负号下旋');
+  assert(Math.abs(result.impacts.at(-1)?.afterTopSpinRpm ?? Number.POSITIVE_INFINITY) < 150, '临界条件第二跳后应接近不转');
+  assertEqual(result.outcome, 'weakened', '临界条件仍是下旋，不能标记成反转或中性');
 });
 
 test('旋转专题过零初始旋转条件第二跳可以过零并改变接球趋势', () => {

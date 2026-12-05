@@ -30,6 +30,12 @@ export interface SpinReversalRun {
   recordingComparison: SpinReversalResult;
   comparisonProfile: TableImpactProfile;
 }
+
+export interface SpinReversalRunOptions {
+  /** Optional recording-only launch tuning; the normal topic keeps the baseline model. */
+  standardTopSpinRpm?: number;
+  comparisonTopSpinRpm?: number;
+}
 //#endregion
 
 //#region 私有成员
@@ -73,8 +79,10 @@ function spinSolution(topSpinRpm = -3200): LaunchSolution {
   });
 }
 
-function comparisonTopSpinRpm(mode: SpinReversalMode): number {
-  if (mode === 'critical') return -1980;
+function comparisonTopSpinRpmForMode(mode: SpinReversalMode): number {
+  // This critical take is intentionally still negative after the second
+  // bounce, but close enough to zero to make the remaining backspin visible.
+  if (mode === 'critical') return -2100;
   if (mode === 'reversal') return -1860;
   return -3200;
 }
@@ -118,9 +126,12 @@ function comparisonDisplayLabel(profile: TableImpactProfile): string {
 //#endregion
 
 //#region 公开 API
-export function createSpinReversalRun(mode: SpinReversalMode): SpinReversalRun {
-  const standardSolution = spinSolution(-3200);
-  const comparisonSolution = spinSolution(comparisonTopSpinRpm(mode));
+export function createSpinReversalRun(
+  mode: SpinReversalMode,
+  options: SpinReversalRunOptions = {},
+): SpinReversalRun {
+  const standardSolution = spinSolution(options.standardTopSpinRpm ?? -3200);
+  const comparisonSolution = spinSolution(options.comparisonTopSpinRpm ?? comparisonTopSpinRpmForMode(mode));
   const comparisonProfile = comparisonProfileForMode(mode);
   const standardOrigin = spinOrigin(standardSolution, -180);
   const comparisonOrigin = spinOrigin(comparisonSolution, 180);

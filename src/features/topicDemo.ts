@@ -175,7 +175,13 @@ function setSpinRecordingOverlay(visible: boolean, run: SpinReversalRun | null =
 
 function renderSpinReversal(mode: SpinReversalMode): void {
   spinReversalMode = mode;
-  const run = createSpinReversalRun(mode);
+  const params = new URLSearchParams(window.location.search);
+  const recordingOpening = params.get('recording') === 'spin-reversal'
+    && params.get('recordingBallMode') === 'single'
+    && params.get('recordingChapter') === 'first';
+  const run = createSpinReversalRun(mode, recordingOpening
+    ? { standardTopSpinRpm: -3400 }
+    : undefined);
   currentSpinRun = run;
   const metrics = document.getElementById('spin-reversal-metrics');
   const metricsHtml = spinMetricsHtml(run);
@@ -193,7 +199,6 @@ function renderSpinReversal(mode: SpinReversalMode): void {
   });
   clearDemoLines();
   if (!demoActive) return;
-  const params = new URLSearchParams(window.location.search);
   const recording = params.get('recording') === 'spin-reversal';
   const recordingSingleBall = recording && params.get('recordingBallMode') === 'single';
   const recordingAdjustment = recordingSingleBall && (
